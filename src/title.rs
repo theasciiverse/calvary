@@ -113,6 +113,8 @@ enum Item {
     Campaign,
     Level(usize, &'static str),
     Map(String),
+    /// The picture mode (`picture.rs`), changed in place.
+    Picture,
     Controls,
     Credits,
     Quit,
@@ -140,6 +142,7 @@ impl Item {
             }
             Item::Level(_, l) => l.to_string(),
             Item::Map(p) => format!("Map: {}", p.trim_start_matches("maps/").trim_end_matches(".cmap")),
+            Item::Picture => format!("◂ Picture: {} ▸", crate::picture::current().label()),
             Item::Controls => "Controls".into(),
             Item::Credits => "Credits".into(),
             Item::Quit => "Quit".into(),
@@ -161,7 +164,7 @@ fn menu() -> Vec<Item> {
         maps.sort();
         items.extend(maps.into_iter().map(Item::Map));
     }
-    items.extend([Item::Controls, Item::Credits, Item::Quit]);
+    items.extend([Item::Picture, Item::Controls, Item::Credits, Item::Quit]);
     items
 }
 
@@ -241,6 +244,13 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
                         KeyCode::Right | KeyCode::Char('d') | KeyCode::Char('l') if matches!(items[pick], Item::Campaign) => {
                             mission = (mission + 1).min(campaign::reached() - 1)
                         }
+                        KeyCode::Left | KeyCode::Char('a') | KeyCode::Char('h') if matches!(items[pick], Item::Picture) => {
+                            crate::picture::choose(crate::picture::current().prev())
+                        }
+                        KeyCode::Right | KeyCode::Char('d') | KeyCode::Char('l') if matches!(items[pick], Item::Picture) => {
+                            crate::picture::choose(crate::picture::current().next())
+                        }
+                        KeyCode::F(7) => crate::picture::choose(crate::picture::current().next()),
                         KeyCode::Enter | KeyCode::Char(' ') => confirm = true,
                         KeyCode::Esc | KeyCode::Char('q') => back = true,
                         _ => {}
@@ -288,6 +298,7 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
                 Item::Campaign => return Ok(Choice::Campaign(mission)),
                 Item::Level(i, _) => return Ok(Choice::Level(*i)),
                 Item::Map(p) => return Ok(Choice::Map(p.clone())),
+                Item::Picture => crate::picture::choose(crate::picture::current().next()),
                 Item::Controls => page = Page::Controls,
                 Item::Credits => {
                     page = Page::Credits;
@@ -490,16 +501,17 @@ pub(crate) fn draw_globe(buf: &mut Buffer, area: Rect, band: u16, t: f32, bright
     let mark = marker.map(|(la, lo)| (la.to_radians(), lo.to_radians()));
     let pulse = ((t * 4.0).sin() * 0.5 + 0.5) * 0.7 + 0.3;
     let (glat, glon) = (31.8f32.to_radians(), 35.2f32.to_radians());
-    let pixel = |x: usize, y: usize| -> Option<Color> {
-        let nx = (x as f32 + 0.5 - cx) / rx;
-        let ny = (y as f32 + 0.5 - cy) / ry;
+    // (x, y): a pixel's centre in half-block pixels
+    let pixel = |x: f32, y: f32| -> Option<crate::terrain::Rgb> {
+        let nx = (x - cx) / rx;
+        let ny = (y - cy) / ry;
         let d2 = nx * nx + ny * ny;
         if d2 > 1.0 {
             // atmosphere rim
             let d = d2.sqrt();
             return (d < 1.035).then(|| {
                 let k = (1.0 - (d - 1.0) / 0.035) * 0.6 * bright;
-                Color::Rgb((70.0 * k) as u8, (130.0 * k) as u8, (220.0 * k) as u8)
+                ((70.0 * k) as u8, (130.0 * k) as u8, (220.0 * k) as u8)
             });
         }
         let z = (1.0 - d2).sqrt();
@@ -512,36 +524,29 @@ pub(crate) fn draw_globe(buf: &mut Buffer, area: Rect, band: u16, t: f32, bright
             let d = (lat.sin() * ml.sin() + lat.cos() * ml.cos() * (lon - mn).cos()).clamp(-1.0, 1.0).acos();
             // a pulsing amber ring around the selected place
             if (d - (0.06 + 0.02 * pulse)).abs() < 0.012 {
-                return Some(Color::Rgb(255, (180.0 * pulse.max(0.6)) as u8, 40));
+                return Some((255, (180.0 * pulse.max(0.6)) as u8, 40));
             }
         }
         let dist = (lat.sin() * glat.sin() + lat.cos() * glat.cos() * (lon - glon).cos()).clamp(-1.0, 1.0).acos();
         if dist < 0.03 + 0.015 * pulse {
-            return Some(Color::Rgb((255.0 * pulse.max(bright)) as u8, (50.0 * bright) as u8, (40.0 * bright) as u8));
+            return Some(((255.0 * pulse.max(bright)) as u8, (50.0 * bright) as u8, (40.0 * bright) as u8));
         }
         let (r_, g_, b_) = sample_earth(lat, lon);
         let light = (0.12 + 0.95 * (z * 0.75 - nx * 0.45 - ny * 0.25).max(0.0)).min(1.0) * bright;
-        Some(Color::Rgb((r_ * light) as u8, (g_ * light) as u8, (b_ * light) as u8))
+        Some(((r_ * light) as u8, (g_ * light) as u8, (b_ * light) as u8))
     };
-    for row in 0..h {
-        for col in 0..w {
-            let (top, bottom) = (pixel(col, row * 2), pixel(col, row * 2 + 1));
-            let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) else { continue };
-            match (top, bottom) {
-                (None, None) => {
-                    // stars, twinkling
-                    let s = hash(col as u32, row as u32);
-                    if s % 41 == 0 && (t * 1.5 + (s % 11) as f32).sin() > -0.3 {
-                        let k = (150.0 + (s % 100) as f32) * bright;
-                        cell.set_char(if s % 3 == 0 { '+' } else { '·' }).set_fg(Color::Rgb(k as u8, k as u8, (k * 0.95) as u8)).set_bg(Color::Black);
-                    }
-                }
-                (t_, b_) => {
-                    cell.set_char('▀').set_fg(t_.unwrap_or(Color::Black)).set_bg(b_.unwrap_or(Color::Black));
-                }
+    let _ = (w, h);
+    crate::picture::blit_fn(buf, area, crate::picture::current(), pixel, |buf, x, y| {
+        // stars, twinkling
+        let (col, row) = (x - area.x, y - area.y);
+        let s = hash(col as u32, row as u32);
+        if s % 41 == 0 && (t * 1.5 + (s % 11) as f32).sin() > -0.3 {
+            let k = (150.0 + (s % 100) as f32) * bright;
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_char(if s % 3 == 0 { '+' } else { '·' }).set_fg(Color::Rgb(k as u8, k as u8, (k * 0.95) as u8)).set_bg(Color::Black);
             }
         }
-    }
+    });
 }
 
 /// Block capitals, 5 wide and 5 tall, for the title.
@@ -1132,19 +1137,17 @@ pub(crate) fn draw_picture(buf: &mut Buffer, area: Rect, img: &(Vec<u8>, usize, 
     let (w, h) = ((*iw as f32 * scale) as usize, (*ih as f32 * scale) as usize / 2 * 2);
     let x0 = area.x + (area.width - w as u16) / 2;
     let y0 = area.y + (area.height as f32 * fit.2) as u16;
-    let at = |x: usize, y: usize| {
-        let (sx, sy) = (((x as f32 + 0.5) / scale) as usize, ((y as f32 + 0.5) / scale) as usize);
+    let k = bright.clamp(0.0, 1.0);
+    // (x, y): a pixel's centre in half-block pixels; each samples the image
+    // under it, so finer modes show finer detail
+    let at = |x: f32, y: f32| {
+        let (sx, sy) = ((x / scale) as usize, (y / scale) as usize);
         let i = (sy.min(ih - 1) * iw + sx.min(iw - 1)) * 3;
-        faded((px[i], px[i + 1], px[i + 2]), bright)
+        Some(((px[i] as f32 * k) as u8, (px[i + 1] as f32 * k) as u8, (px[i + 2] as f32 * k) as u8))
     };
-    for row in 0..h / 2 {
-        for col in 0..w {
-            if let Some(cell) = buf.cell_mut((x0 + col as u16, y0 + row as u16)) {
-                cell.set_char('▀').set_fg(at(col, row * 2)).set_bg(at(col, row * 2 + 1));
-            }
-        }
-    }
-    Rect { x: x0, y: y0, width: w as u16, height: (h / 2) as u16 }
+    let pic = Rect { x: x0, y: y0, width: w as u16, height: (h / 2) as u16 };
+    crate::picture::blit_fn(buf, pic, crate::picture::current(), at, |_, _, _| {});
+    pic
 }
 
 fn draw_credits(f: &mut Frame, area: Rect, ct: f32) {

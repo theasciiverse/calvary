@@ -67,7 +67,8 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
 - J switches the route at the nearest junction; U selects nearby units, G
   rallies them, X holds, R sends them back onto the road, Z deselects
 - Tab map, M follow view and first person, + and - zoom, C centre the turret
-- F1 help, F8 sound, F9 next music track, F12 records a film, Esc back
+- F1 help, F7 picture, F8 sound, F9 next music track, F12 records a film,
+  Esc back
 - Gamepad: left stick drives, right stick aims (click to lock), RT gun,
   LT machine gun, X rockets, d-pad and A build, Y map, Start help
 
@@ -75,9 +76,32 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
 
 - `calvary LEVEL` or `calvary path/to/map.cmap`: straight into a battle
 - `--no-intro` skips the opening, `--mute` starts silent
+- `--picture half|quadrant|sextant|octant`: the picture for this run (see
+  Picture below)
 - `--edit maps/x.cmap`, `--new NAME WxH TILE`: the map editor (F5 plays
   the map from inside it, I sets its rules)
 - `--film FILE`: play a recorded film
+
+## Picture
+
+Everything Calvary draws is pixels, and the picture setting decides how
+many go into one character. F7 in a battle or in the editor steps through
+them, and so does the title menu's Picture entry; the choice is remembered.
+
+- **Half blocks** (the default): two pixels a character, each its own
+  colour. Works in every terminal.
+- **Quadrants**: four pixels a character (2x2), twice as sharp across, two
+  colours a character. Old block characters, drawn by any terminal that
+  draws half blocks.
+- **Sextants**: six (2x3), from Symbols for Legacy Computing, which most
+  current terminals draw themselves.
+- **Octants**: eight (2x4), square pixels and the sharpest picture, from
+  Unicode 16; newer terminals only.
+
+The finer modes keep two colours a character, so where three colours meet
+the encoder keeps the two that matter most (a barrel wins over the ground
+behind it). If a mode shows boxes or question marks, your terminal does not
+draw those characters: press F7 again.
 
 ## Maps
 

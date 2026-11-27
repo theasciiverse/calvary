@@ -10,6 +10,7 @@ mod input;
 mod level;
 mod render;
 mod rules;
+mod picture;
 mod sprites;
 mod tank;
 mod terrain;
@@ -39,6 +40,18 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // the picture mode: as saved, or `--picture half|quadrant|sextant|octant`
+    // for this run only
+    picture::load();
+    if let Some(i) = args.iter().position(|a| a == "--picture") {
+        match args.get(i + 1).and_then(|v| picture::Picture::parse(v)) {
+            Some(p) => picture::set(p),
+            None => {
+                eprintln!("usage: calvary --picture {}", picture::ALL.map(|p| p.name()).join("|"));
+                std::process::exit(2);
+            }
+        }
+    }
     // `--export NAME OUT.cmap`: write a bundled level in Calvary's own format
     if let Some(i) = args.iter().position(|a| a == "--export") {
         let (Some(name), Some(out)) = (args.get(i + 1), args.get(i + 2)) else {
@@ -440,6 +453,11 @@ fn run(
                 }
             }
             game.recording = recorder.is_some();
+        }
+        if std::mem::take(&mut input.cycle_picture) {
+            let p = picture::current().next();
+            picture::choose(p);
+            game.world.say(format!("Picture: {}", p.label()));
         }
         if std::mem::take(&mut input.toggle_sound) {
             audio.toggle_mute();

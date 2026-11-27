@@ -1,7 +1,9 @@
 //! Sprites for everything that is not terrain: vehicles, structures and
-//! scenery, drawn into one layer of half-block pixels (`▀`, two freely coloured
-//! pixels per terminal cell). Braille cannot do this: one foreground colour per
-//! cell swallows small parts like tracks.
+//! scenery, drawn into one layer of pixels in the chosen picture mode
+//! (`picture.rs`: half blocks, two freely coloured pixels per terminal cell,
+//! or quadrants, sextants and octants, finer but two colours a cell). Braille
+//! cannot do this: one foreground colour per cell swallows small parts like
+//! tracks.
 //!
 //! Every sprite is a function from a map position to a colour, sampled 3x3 per
 //! pixel: the most common colour wins if it covers most of the pixel, and thin
@@ -12,7 +14,7 @@ use crate::terrain::{Rgb, Terrain};
 use crate::world::{Class, Entity, Team};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Color;
+use crate::picture::{self, Picture};
 
 type Paint = Option<(Rgb, bool)>;
 
@@ -21,14 +23,24 @@ pub struct PixelLayer {
     origin: (f32, f32),
     px_w: f32,
     px_h: f32,
+    /// The picture mode and its pixels per cell (`picture.rs`).
+    pic: Picture,
+    nx: usize,
+    ny: usize,
     px: Vec<Option<Rgb>>,
+    /// Thin parts (barrels): they weigh more when a cell has to choose two
+    /// colours, so they are not lost.
+    thin: Vec<bool>,
 }
 
 impl PixelLayer {
-    /// `cols` is columns per map cell; a cell is 1 column wide and 2 pixels tall.
+    /// `cols` is columns per map cell; a cell holds the picture mode's grid
+    /// of pixels (1x2 half blocks, up to 2x4 octants).
     pub fn new(area: Rect, origin: (f32, f32), cols: f32) -> PixelLayer {
-        let n = area.width as usize * area.height as usize * 2;
-        PixelLayer { area, origin, px_w: 1.0 / cols, px_h: 1.0 / cols, px: vec![None; n] }
+        let pic = picture::current();
+        let (nx, ny) = pic.grid();
+        let n = area.width as usize * nx * area.height as usize * ny;
+        PixelLayer { area, origin, px_w: 1.0 / (cols * nx as f32), px_h: 2.0 / (cols * ny as f32), pic, nx, ny, px: vec![None; n], thin: vec![false; n] }
     }
 
     pub fn pixel_size(&self) -> f32 {
@@ -37,7 +49,7 @@ impl PixelLayer {
 
     /// Paint the shape `f` within `reach` map cells of (cx, cy).
     pub fn paint(&mut self, cx: f32, cy: f32, reach: f32, f: impl Fn(f32, f32) -> Paint) {
-        let (w, h) = (self.area.width as i32, self.area.height as i32 * 2);
+        let (w, h) = ((self.area.width as usize * self.nx) as i32, (self.area.height as usize * self.ny) as i32);
         let c0 = (((cx - reach - self.origin.0) / self.px_w).floor() as i32).max(0);
         let r0 = (((cy - reach - self.origin.1) / self.px_h).floor() as i32).max(0);
         let c1 = (((cx + reach - self.origin.0) / self.px_w).ceil() as i32).min(w - 1);
@@ -56,56 +68,71 @@ impl PixelLayer {
                         }
                     }
                 }
-                let pick = thin.or_else(|| {
-                    let covered: Vec<Rgb> = samples.iter().flatten().copied().collect();
-                    if covered.len() < 5 {
-                        return None;
+                let i = (r * w + c) as usize;
+                if thin.is_some() {
+                    self.px[i] = thin;
+                    self.thin[i] = true;
+                    continue;
+                }
+                let covered: Vec<Rgb> = samples.iter().flatten().copied().collect();
+                if covered.len() < 5 {
+                    continue;
+                }
+                self.px[i] = covered.iter().max_by_key(|c| covered.iter().filter(|d| d == c).count()).copied();
+                self.thin[i] = false;
+            }
+        }
+    }
+
+    /// Every cell with something painted in it, with the cell's pixels: what
+    /// was painted (and whether it is thin), None where nothing was.
+    fn cells(&self, mut each: impl FnMut(usize, usize, &[(Option<Rgb>, bool)])) {
+        let (nx, ny) = (self.nx, self.ny);
+        let w = self.area.width as usize * nx;
+        let mut sub = [(None, false); 8];
+        for row in 0..self.area.height as usize {
+            for col in 0..self.area.width as usize {
+                let mut any = false;
+                for j in 0..ny {
+                    for i in 0..nx {
+                        let k = (row * ny + j) * w + col * nx + i;
+                        sub[j * nx + i] = (self.px[k], self.thin[k]);
+                        any |= self.px[k].is_some();
                     }
-                    covered.iter().max_by_key(|c| covered.iter().filter(|d| d == c).count()).copied()
-                });
-                if pick.is_some() {
-                    self.px[(r * w + c) as usize] = pick;
+                }
+                if any {
+                    each(col, row, &sub[..nx * ny]);
                 }
             }
         }
     }
 
-/// Draw the painted pixels on black, leaving cells with no pixel untouched
+    /// Draw the painted pixels on black, leaving cells with no pixel untouched
     /// (the credits draw sprites over their own background).
     pub fn flush_black(&self, buf: &mut Buffer) {
-        let w = self.area.width as usize;
-        for row in 0..self.area.height as usize {
-            for col in 0..w {
-                let (top, bottom) = (self.px[2 * row * w + col], self.px[(2 * row + 1) * w + col]);
-                if top.is_none() && bottom.is_none() {
-                    continue;
-                }
-                let (t, b) = (top.unwrap_or((0, 0, 0)), bottom.unwrap_or((0, 0, 0)));
-                if let Some(cell) = buf.cell_mut((self.area.x + col as u16, self.area.y + row as u16)) {
-                    cell.set_char('▀').set_fg(Color::Rgb(t.0, t.1, t.2)).set_bg(Color::Rgb(b.0, b.1, b.2));
-                }
-            }
-        }
+        self.flush_with(buf, |_, _| (0, 0, 0));
     }
 
+    /// Draw the painted pixels over the terrain, leaving cells with no pixel
+    /// untouched (the terrain's own dots show there).
     pub fn flush(&self, buf: &mut Buffer, terrain: &Terrain) {
-        let w = self.area.width as usize;
-        for row in 0..self.area.height as usize {
-            for col in 0..w {
-                let (top, bottom) = (self.px[2 * row * w + col], self.px[(2 * row + 1) * w + col]);
-                if top.is_none() && bottom.is_none() {
-                    continue;
-                }
-                let x = self.origin.0 + (col as f32 + 0.5) * self.px_w;
-                let at = |p: Option<Rgb>, sub: usize| {
-                    p.unwrap_or_else(|| terrain.shaded(x, self.origin.1 + ((2 * row + sub) as f32 + 0.5) * self.px_h))
-                };
-                let (t, b) = (at(top, 0), at(bottom, 1));
-                if let Some(cell) = buf.cell_mut((self.area.x + col as u16, self.area.y + row as u16)) {
-                    cell.set_char('▀').set_fg(Color::Rgb(t.0, t.1, t.2)).set_bg(Color::Rgb(b.0, b.1, b.2));
-                }
+        self.flush_with(buf, |x, y| terrain.shaded(x, y));
+    }
+
+    fn flush_with(&self, buf: &mut Buffer, ground: impl Fn(f32, f32) -> Rgb) {
+        let (nx, ny) = (self.nx, self.ny);
+        let (mut colours, mut weights) = ([(0u8, 0u8, 0u8); 8], [0u32; 8]);
+        self.cells(|col, row, sub| {
+            for (k, &(p, thin)) in sub.iter().enumerate() {
+                let (i, j) = (k % nx, k / nx);
+                let (x, y) = (self.origin.0 + ((col * nx + i) as f32 + 0.5) * self.px_w, self.origin.1 + ((row * ny + j) as f32 + 0.5) * self.px_h);
+                colours[k] = p.unwrap_or_else(|| ground(x, y));
+                // a sprite outweighs the ground behind it, a barrel more so
+                weights[k] = if thin { 6 } else if p.is_some() { 2 } else { 1 };
             }
-        }
+            let cell = picture::encode_as(self.pic, &colours[..sub.len()], &weights[..sub.len()], true);
+            picture::put(buf, self.area.x + col as u16, self.area.y + row as u16, cell);
+        });
     }
 }
 

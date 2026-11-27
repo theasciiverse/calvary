@@ -396,6 +396,28 @@ object rotation, a tile-transition helper for coastlines.
   rad of the middle, faster further out) and the shell lands on the
   ground under it; buttons as in follow mode.
 
+- **Picture modes (built, 2026-11-27, `src/picture.rs`):** every pixel
+  view goes through one setting: half blocks (1x2, each pixel its own
+  colour, the default), quadrants (2x2), sextants (2x3) or octants (2x4,
+  square), the last three two colours a cell. F7 in battle and editor,
+  the title's Picture entry, `--picture NAME` for one run; saved as
+  `picture = NAME` in `settings.txt` beside `campaign.txt`. The encoder
+  tries every pair of the cell's colours, keeps the pair with the least
+  weighted error, and paints each side in its mean (follow view, globe,
+  photos) or in the pair itself (sprites, which keep their palette).
+  Sprites paint natively at the mode's grid (`PixelLayer`, thin parts
+  weigh 6, sprite pixels 2, ground 1); the follow view renders square
+  pixels at 2x4 a cell for the finer modes and area-averages them to the
+  grid (`blit_square`); the strategy map, globe and pictures sample a
+  colour function at each sub-pixel (`blit_fn`). The tactical terrain
+  stays Braille contours over tile colours. Glyph tables are ratatui's
+  `symbols::pixel`, checked against Python's Unicode 16 names. Follow
+  view frame time (`chase_frame_time`): half 1.3 ms at 160x45, quadrant
+  2.7, sextant 3.2, octant 3.5 (8.7 at 300x100). After the idea in
+  `games/aftershock/src/av_half.c` (its luminance split; ours picks
+  colour pairs). Which terminals draw octants is not checked (David runs
+  Ghostty 1.4).
+
 ## Plan
 
 1. **Skeleton (done, 2026-10-04).** Level reader (3 levels), terrain, supertank driving
@@ -567,7 +589,7 @@ bridger, 9/0/B helicopter/jet/bomber at the airbase,
 J switch route at the nearest junction (or click a junction), unit
 commands (click/drag select, right-click to move or attack; U , . G X R Z), T turret lock (tracks the nearest
 enemy within 14 cells and aims shells at its height), TAB
-strategy view, M follow mode then first person, `+`/`=` and `-` zoom the tactical view (1, 2, 4 or 6
+strategy view, M follow mode then first person, F7 picture mode, `+`/`=` and `-` zoom the tactical view (1, 2, 4 or 6
 columns per map cell; contour spacing scales with it), `[` `]` previous/next level, F1/H/? help window (opens
 at start, pauses the game), ESC closes help or quits. With the kitty
 keyboard protocol keys are exact; otherwise a key counts as held while OS

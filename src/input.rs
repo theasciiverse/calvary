@@ -115,6 +115,8 @@ pub struct Input {
     /// F12: start or stop recording a film.
     pub toggle_film: bool,
     pub toggle_sound: bool,
+    /// F7: the next picture mode (`picture.rs`).
+    pub cycle_picture: bool,
     /// Unit command keys: U nearby, , . cycle, G rally, X hold, R resume, Z clear.
     pub unit_key: Option<char>,
 }
@@ -158,6 +160,7 @@ impl Input {
             toggle_lock: false,
             next_track: false,
             toggle_sound: false,
+            cycle_picture: false,
             toggle_film: false,
             unit_key: None,
         }
@@ -213,6 +216,7 @@ impl Input {
             KeyCode::Char('t') | KeyCode::Char('T') => self.toggle_lock = true,
             KeyCode::F(9) => self.next_track = true,
             KeyCode::F(8) => self.toggle_sound = true,
+            KeyCode::F(7) => self.cycle_picture = true,
             KeyCode::F(12) => self.toggle_film = true,
             KeyCode::Char('c') | KeyCode::Char('C') if !k.modifiers.contains(KeyModifiers::CONTROL) => self.center_edge = true,
             KeyCode::Char(c @ ('u' | 'U' | ',' | '.' | 'g' | 'G' | 'x' | 'X' | 'r' | 'R' | 'z' | 'Z')) => self.unit_key = Some(c.to_ascii_lowercase()),

@@ -12,7 +12,7 @@
 //! enemy's own), I the map's rules (win, lose, build, money, music, night; Tab
 //! steps through them, Enter sets one), U undo, Tab map view, +/- zoom,
 //! F5 test-play (F6 with the supertank at the cursor; Esc comes back),
-//! F2 save, Esc quit (twice if unsaved).
+//! F2 save, F7 picture mode, Esc quit (twice if unsaved).
 
 use crate::cmap;
 use crate::game::{Game, View};
@@ -711,6 +711,11 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                         continue;
                     }
                     KeyCode::F(2) => ed.save(),
+                    KeyCode::F(7) => {
+                        let p = crate::picture::current().next();
+                        crate::picture::choose(p);
+                        ed.message = format!("picture: {}", p.label());
+                    }
                     KeyCode::F(5) | KeyCode::F(6) => {
                         let at = (k.code == KeyCode::F(6)).then_some(ed.cursor);
                         ed.chain = None;

@@ -2,7 +2,7 @@
 //! (its manual, section 3.3), drawn as a heightmap landscape the way
 //! Comanche (1992) did: one ray per screen column, marched outward over the
 //! heightmap, each terrain slice drawn only where it rises above what is
-//! already there. Half-block pixels carry the real tile colours with hill
+//! already there. Pixels (in the chosen picture mode, `picture.rs`) carry the real tile colours with hill
 //! shading and distance fog into a sky gradient. Everything else (buildings,
 //! units, scenery, the supertank itself, shots and blasts) is a depth-tested
 //! billboard, so hills hide what is behind them.
@@ -47,6 +47,20 @@ struct Frame {
 }
 
 impl Frame {
+    /// An n by n point (a shot, a bolt) round (x, y), so it keeps its size
+    /// at any pixel scale.
+    fn dot(&mut self, x: f32, y: f32, n: usize, c: Rgb, z: f32) {
+        let (x0, y0) = ((x - n as f32 / 2.0 + 0.5).floor(), (y - n as f32 / 2.0 + 0.5).floor());
+        for dy in 0..n {
+            for dx in 0..n {
+                let (px, py) = (x0 + dx as f32, y0 + dy as f32);
+                if px >= 0.0 && py >= 0.0 {
+                    self.set(px as usize, py as usize, c, z);
+                }
+            }
+        }
+    }
+
     fn set(&mut self, x: usize, y: usize, c: Rgb, z: f32) {
         if x < self.w && y < self.h {
             let i = y * self.w + x;
@@ -83,6 +97,8 @@ pub fn camera(g: &Game, heading: f32, up: f32) -> (f32, f32, f32) {
 /// The projection for a view of `area`: horizon row and focal length (in
 /// pixels) and the camera position.
 struct View {
+    /// Square pixels per column (`picture::Picture::scale`).
+    s: usize,
     w: usize,
     h: usize,
     horizon: f32,
@@ -94,17 +110,18 @@ struct View {
 }
 
 fn view(g: &Game, area: Rect) -> View {
-    let (w, h) = (area.width as usize, area.height as usize * 2);
+    let s = crate::picture::current().scale();
+    let (w, h) = (area.width as usize * s, area.height as usize * 2 * s);
     let focal = (w.max(1) as f32 / 2.0) / (FOV / 2.0).tan();
     if g.view == crate::game::View::First {
         let (t, heading) = (&g.tank, g.tank.aim());
         let cam = (t.x + heading.cos() * EYE_FWD, t.y + heading.sin() * EYE_FWD, g.terrain.height(t.x, t.y) * RELIEF + EYE_UP);
-        return View { w, h, horizon: h as f32 * HORIZON_FIRST, focal, cam, heading, first: true };
+        return View { s, w, h, horizon: h as f32 * HORIZON_FIRST, focal, cam, heading, first: true };
     }
     let horizon = h as f32 * HORIZON;
     // high enough that the tank lands at TANK_AT of the view
     let up = ((TANK_AT * h as f32 - horizon) * BACK / focal).clamp(1.2, 6.0);
-    View { w, h, horizon, focal, cam: camera(g, g.chase_heading, up), heading: g.chase_heading, first: false }
+    View { s, w, h, horizon, focal, cam: camera(g, g.chase_heading, up), heading: g.chase_heading, first: false }
 }
 
 /// What the mouse points at in follow mode: the ground under screen cell
@@ -114,10 +131,10 @@ fn view(g: &Game, area: Rect) -> View {
 pub fn pick(g: &Game, area: Rect, col: u16, row: u16) -> (f32, Option<(f32, f32)>) {
     let v = view(g, area);
     let (cx, cy, cz) = v.cam;
-    let a = ((col.saturating_sub(area.x) as f32 + 0.5) / v.w.max(1) as f32 - 0.5) * FOV;
+    let a = ((col.saturating_sub(area.x) as f32 + 0.5) * v.s as f32 / v.w.max(1) as f32 - 0.5) * FOV;
     let angle = v.heading + a;
     let (rx, ry) = (angle.cos(), angle.sin());
-    let py = (row.saturating_sub(area.y) as f32 + 0.5) * 2.0;
+    let py = (row.saturating_sub(area.y) as f32 + 0.5) * 2.0 * v.s as f32;
     let mut dist = 0.6;
     while dist < FAR {
         let (x, y) = (cx + rx * dist, cy + ry * dist);
@@ -135,6 +152,8 @@ pub fn pick(g: &Game, area: Rect, col: u16, row: u16) -> (f32, Option<(f32, f32)
 pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     let v = view(g, area);
     let (w, h) = (v.w, v.h);
+    // pixel sizes below are for one square pixel a column; `sf` scales them
+    let sf = v.s as f32;
     if w == 0 || h == 0 {
         return;
     }
@@ -303,13 +322,15 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
         if alive && e.class != Class::Prop && e.hp < e.max_hp && e.team != Team::Scenery {
             let ground = g.terrain.height(e.x, e.y) * RELIEF + lift + tall + 0.4;
             if let Some((sx, sy, z)) = project(e.x, e.y, ground) {
-                let hw = (half * focal / z).max(2.0);
+                let hw = (half * focal / z).max(2.0 * sf);
                 let kf = (e.hp / e.max_hp).clamp(0.0, 1.0);
                 let c = if kf > 0.5 { (90, 220, 110) } else if kf > 0.25 { (255, 180, 40) } else { (235, 70, 55) };
                 let (x0, x1) = ((sx - hw) as i32, (sx + hw) as i32);
                 for px in x0.max(0)..=x1.min(w as i32 - 1) {
                     let on = (px - x0) as f32 <= (x1 - x0) as f32 * kf;
-                    f.set(px as usize, sy as usize, if on { c } else { (40, 40, 38) }, z - 0.2);
+                    for dy in 0..v.s {
+                        f.set(px as usize, sy as usize + dy, if on { c } else { (40, 40, 38) }, z - 0.2);
+                    }
                 }
             }
         }
@@ -335,7 +356,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
         let d = from + (to - from) * kk;
         let Some((sx, sy, z)) = project(t.x + aim.cos() * d, t.y + aim.sin() * d, base + 0.62) else { continue };
         // thinner from the turret itself, where the near end is right under the eye
-        let r = if v.first { (0.05 * focal / z).clamp(0.5, 1.5) } else { (0.08 * focal / z).clamp(0.5, 3.0) };
+        let r = if v.first { (0.05 * focal / z).clamp(0.5 * sf, 1.5 * sf) } else { (0.08 * focal / z).clamp(0.5 * sf, 3.0 * sf) };
         let tip = kk > 0.88;
         let c = if tip && t.flash > 0.0 { (255, 250, 225) } else if tip { (255, 238, 196) } else { (232, 206, 140) };
         let (x0, x1) = ((sx - r).round() as i32, (sx + r).round() as i32 - 1);
@@ -351,7 +372,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     // muzzle flash
     if t.flash > 0.0 {
         if let Some((sx, sy, z)) = project(t.x + aim.cos() * (to + 0.3), t.y + aim.sin() * (to + 0.3), base + 0.62) {
-            let r = ((0.3 + t.flash * 2.0) * focal / z).clamp(1.0, 6.0) as i32;
+            let r = ((0.3 + t.flash * 2.0) * focal / z).clamp(sf, 6.0 * sf) as i32;
             for dy in -r..=r {
                 for dx in -r..=r {
                     if dx * dx + dy * dy <= r * r {
@@ -368,7 +389,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     // shots and blasts, as bright points
     for s in &g.shots {
         if let Some((sx, sy, z)) = project(s.x, s.y, s.z * RELIEF) {
-            f.set(sx as usize, sy as usize, (255, 250, 230), z - 0.1);
+            f.dot(sx, sy, v.s, (255, 250, 230), z - 0.1);
         }
     }
     for b in &g.world.bolts {
@@ -380,7 +401,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
             ground += 4.0 * total * 0.3 * t * (1.0 - t) * RELIEF;
         }
         if let Some((sx, sy, z)) = project(b.x, b.y, ground) {
-            f.set(sx as usize, sy as usize, (255, 200, 120), z - 0.1);
+            f.dot(sx, sy, v.s, (255, 200, 120), z - 0.1);
         }
     }
     for p in &g.particles {
@@ -394,7 +415,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
             } else {
                 shade((150, 150, 150), 0.5 + kk * 0.5)
             };
-            let r = (0.12 * focal / z).clamp(0.0, 2.0) as i32;
+            let r = (0.12 * focal / z).clamp(0.0, 2.0 * sf) as i32;
             for dy in -r..=r {
                 for dx in -r..=r {
                     let (x, y) = (sx as i32 + dx, sy as i32 + dy);
@@ -406,15 +427,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
         }
     }
 
-    // out to the terminal, two pixels per cell
-    for row in 0..area.height as usize {
-        for col in 0..w {
-            let (a, b) = (f.px[2 * row * w + col], f.px[(2 * row + 1) * w + col]);
-            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
-                cell.set_char('▀').set_fg(Color::Rgb(a.0, a.1, a.2)).set_bg(Color::Rgb(b.0, b.1, b.2));
-            }
-        }
-    }
+    // out to the terminal in the chosen picture mode
+    crate::picture::blit_square(buf, area, &f.px, v.s, crate::picture::current());
 
     // crosshair where the turret points, 12 cells out
     let aim_at = (t.x + aim.cos() * 12.0, t.y + aim.sin() * 12.0);
@@ -423,7 +437,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
         return;
     }
     if let Some((sx, sy, _)) = project(aim_at.0, aim_at.1, ground) {
-        let (cx_, cy_) = (sx as i32, (sy / 2.0) as i32);
+        let (cx_, cy_) = ((sx / sf) as i32, (sy / (2.0 * sf)) as i32);
         if cx_ >= 0 && cy_ >= 0 && (cx_ as u16) < area.width && (cy_ as u16) < area.height {
             if let Some(cell) = buf.cell_mut((area.x + cx_ as u16, area.y + cy_ as u16)) {
                 cell.set_char('╋').set_fg(Color::Rgb(255, 180, 40));
@@ -461,17 +475,21 @@ mod tests {
         let mut g = Game::new(0).unwrap();
         g.view = GameView::Chase;
         g.chase_heading = g.tank.heading;
-        for (w, h) in [(80, 24), (160, 45), (240, 70), (300, 100)] {
-            let area = Rect::new(0, 0, w, h);
-            let mut buf = Buffer::empty(area);
-            let n = 30;
-            let t0 = std::time::Instant::now();
-            for i in 0..n {
-                g.chase_heading += 0.05 * i as f32;
-                draw(&mut buf, area, &g);
+        for p in crate::picture::ALL {
+            crate::picture::set(p);
+            for (w, h) in [(80, 24), (160, 45), (240, 70), (300, 100)] {
+                let area = Rect::new(0, 0, w, h);
+                let mut buf = Buffer::empty(area);
+                let n = 30;
+                let t0 = std::time::Instant::now();
+                for i in 0..n {
+                    g.chase_heading += 0.05 * i as f32;
+                    draw(&mut buf, area, &g);
+                }
+                let ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+                println!("{:>8} {w}x{h}: {ms:.2} ms per frame", p.name());
             }
-            let ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
-            println!("{w}x{h}: {ms:.2} ms per frame");
         }
+        crate::picture::set(crate::picture::Picture::Half);
     }
 }

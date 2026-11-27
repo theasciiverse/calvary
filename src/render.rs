@@ -3,7 +3,8 @@
 //! Tactical view: one map cell is 2 columns by 1 row (about square at the usual
 //! 2:1 cell aspect), so each map cell holds 4x4 Braille dots. The background is the
 //! hill-shaded tile colour; dots carry contour lines, water shimmer and everything
-//! that moves. Strategy view: the whole map in half-block pixels.
+//! that moves. Strategy view: the whole map in pixels of the chosen picture
+//! mode (`picture.rs`).
 
 use crate::game::{Game, ShotKind, View};
 use crate::sprites::{self, PixelLayer, Pose};
@@ -393,20 +394,22 @@ pub fn screen_to_map(g: &Game, size: Rect, col: u16, row: u16) -> Option<(f32, f
 fn draw_strategy(f: &mut Frame, area: Rect, g: &Game) {
     let t = &g.terrain;
     let (s, ox, oy) = strategy_fit(area, t);
-    let px = |col: u16, sub: u16| ((col as f32 + 0.5) * s - ox, ((sub as f32) + 0.5) * s - oy);
     let buf = f.buffer_mut();
-    for row in 0..area.height {
-        for col in 0..area.width {
-            let (x, y_top) = px(col, row * 2);
-            let (_, y_bot) = px(col, row * 2 + 1);
-            let Some(cell) = buf.cell_mut((area.x + col, area.y + row)) else { continue };
-            if t.cell_at(x, y_top).is_none() && t.cell_at(x, y_bot).is_none() {
+    // the ground in the chosen picture mode; (x, y) are half-block pixels
+    crate::picture::blit_fn(
+        buf,
+        area,
+        crate::picture::current(),
+        |x, y| {
+            let (mx, my) = (x * s - ox, y * s - oy);
+            t.cell_at(mx, my).map(|_| t.radar(mx, my))
+        },
+        |buf, x, y| {
+            if let Some(cell) = buf.cell_mut((x, y)) {
                 cell.set_char(' ').set_bg(Color::Black);
-            } else {
-                cell.set_char('▀').set_fg(rgb(t.radar(x, y_top))).set_bg(rgb(t.radar(x, y_bot)));
             }
-        }
-    }
+        },
+    );
     night(buf, area, g);
     let to_cell = |x: f32, y: f32| {
         let (c, r) = ((x + ox) / s, (y + oy) / s / 2.0);
@@ -829,6 +832,7 @@ const HELP: &[(&str, &str)] = &[
     ("[ ]", "previous / next level"),
     ("F1 / H / ?", "this help (the game pauses)"),
     ("F9 / F8", "next music track / sound on or off (start with --mute)"),
+    ("F7", "picture: half blocks, quadrants, sextants, octants"),
     ("F12", "record a film of the battle (again to stop; saved in films/)"),
     ("Esc", "close help, or quit"),
     ("", ""),
