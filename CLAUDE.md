@@ -561,7 +561,11 @@ Open questions:
   stored somewhere the reader does not look yet.
 - Pace: units drive at the original 0.08 cells per tick (0.8 cells/s), so
   on `test` a push takes about five minutes. Faithful, maybe slow for a
-  terminal session; a game-speed option is easy if playtesting says so.
+  terminal session. A game speed option is built (2026-11-28,
+  `src/settings.rs`): normal, fast (1.5x), faster (2x), on F3 in battle,
+  the title's Speed entry and `--speed`, saved as `speed = NAME` in
+  `settings.txt`. It shortens the 30 Hz tick, so everything runs faster
+  together and plays the same; films and the probe are untouched.
 - Credits tribute (done 2026-10-04): the team photo on a supertank
   (`1group_ontank*`, in the 1998 public-domain textures) opens the
   credits. The Crack dot Com billboard is not used ("Crack dot Com" stays
@@ -596,7 +600,7 @@ bridger, 9/0/B helicopter/jet/bomber at the airbase,
 J switch route at the nearest junction (or click a junction), unit
 commands (click/drag select, right-click to move or attack; U , . G X R Z), T turret lock (tracks the nearest
 enemy within 14 cells and aims shells at its height), TAB
-strategy view, M follow mode then first person, F7 picture mode, `+`/`=` and `-` zoom the tactical view (1, 2, 4 or 6
+strategy view, M follow mode then first person, F3 game speed, F7 picture mode, `+`/`=` and `-` zoom the tactical view (1, 2, 4 or 6
 columns per map cell; contour spacing scales with it), `[` `]` previous/next level, F1/H/? help window (opens
 at start, pauses the game), ESC closes help or quits. With the kitty
 keyboard protocol keys are exact; otherwise a key counts as held while OS

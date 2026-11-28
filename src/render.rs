@@ -565,6 +565,11 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
         } else {
             Span::raw("")
         },
+        // a battle running fast says so
+        match crate::settings::speed() {
+            crate::settings::Speed::Normal => Span::raw(""),
+            sp => Span::styled(format!(" {}x ", sp.factor()), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)),
+        },
         label("  $"),
         Span::styled(format!("{}", w.money[0]), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)),
         label("  armor "),
@@ -833,6 +838,7 @@ const HELP: &[(&str, &str)] = &[
     ("F1 / H / ?", "this help (the game pauses)"),
     ("F9 / F8", "next music track / sound on or off (start with --mute)"),
     ("F7", "picture: half blocks, quadrants, sextants, octants"),
+    ("F3", "game speed: normal, fast (1.5x), faster (2x)"),
     ("F12", "record a film of the battle (again to stop; saved in films/)"),
     ("Esc", "close help, or quit"),
     ("", ""),

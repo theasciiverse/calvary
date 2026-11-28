@@ -115,6 +115,7 @@ enum Item {
     Map(String),
     /// The picture mode (`picture.rs`), changed in place.
     Picture,
+    Speed,
     Controls,
     Credits,
     Quit,
@@ -143,6 +144,7 @@ impl Item {
             Item::Level(_, l) => l.to_string(),
             Item::Map(p) => format!("Map: {}", p.trim_start_matches("maps/").trim_end_matches(".cmap")),
             Item::Picture => format!("◂ Picture: {} ▸", crate::picture::current().label()),
+            Item::Speed => format!("◂ Speed: {} ▸", crate::settings::speed().label()),
             Item::Controls => "Controls".into(),
             Item::Credits => "Credits".into(),
             Item::Quit => "Quit".into(),
@@ -164,7 +166,7 @@ fn menu() -> Vec<Item> {
         maps.sort();
         items.extend(maps.into_iter().map(Item::Map));
     }
-    items.extend([Item::Picture, Item::Controls, Item::Credits, Item::Quit]);
+    items.extend([Item::Picture, Item::Speed, Item::Controls, Item::Credits, Item::Quit]);
     items
 }
 
@@ -250,7 +252,14 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
                         KeyCode::Right | KeyCode::Char('d') | KeyCode::Char('l') if matches!(items[pick], Item::Picture) => {
                             crate::picture::choose(crate::picture::current().next())
                         }
+                        KeyCode::Left | KeyCode::Char('a') | KeyCode::Char('h') if matches!(items[pick], Item::Speed) => {
+                            crate::settings::choose_speed(crate::settings::speed().prev())
+                        }
+                        KeyCode::Right | KeyCode::Char('d') | KeyCode::Char('l') if matches!(items[pick], Item::Speed) => {
+                            crate::settings::choose_speed(crate::settings::speed().next())
+                        }
                         KeyCode::F(7) => crate::picture::choose(crate::picture::current().next()),
+                        KeyCode::F(3) => crate::settings::choose_speed(crate::settings::speed().next()),
                         KeyCode::Enter | KeyCode::Char(' ') => confirm = true,
                         KeyCode::Esc | KeyCode::Char('q') => back = true,
                         _ => {}
@@ -299,6 +308,7 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
                 Item::Level(i, _) => return Ok(Choice::Level(*i)),
                 Item::Map(p) => return Ok(Choice::Map(p.clone())),
                 Item::Picture => crate::picture::choose(crate::picture::current().next()),
+                Item::Speed => crate::settings::choose_speed(crate::settings::speed().next()),
                 Item::Controls => page = Page::Controls,
                 Item::Credits => {
                     page = Page::Credits;

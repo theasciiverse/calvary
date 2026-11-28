@@ -11,6 +11,7 @@ mod level;
 mod render;
 mod rules;
 mod picture;
+mod settings;
 mod sprites;
 mod tank;
 mod terrain;
@@ -43,6 +44,17 @@ fn main() -> io::Result<()> {
     // the picture mode: as saved, or `--picture half|quadrant|sextant|octant`
     // for this run only
     picture::load();
+    settings::load();
+    // `--speed normal|fast|faster`: the game speed for this run only
+    if let Some(i) = args.iter().position(|a| a == "--speed") {
+        match args.get(i + 1).and_then(|v| settings::Speed::parse(v)) {
+            Some(s) => settings::set_speed(s),
+            None => {
+                eprintln!("usage: calvary --speed {}", settings::SPEEDS.map(|s| s.name()).join("|"));
+                std::process::exit(2);
+            }
+        }
+    }
     if let Some(i) = args.iter().position(|a| a == "--picture") {
         match args.get(i + 1).and_then(|v| picture::Picture::parse(v)) {
             Some(p) => picture::set(p),
@@ -423,6 +435,8 @@ fn run(
             game.zoom = zoom;
         }
         let now = Instant::now();
+        // the game speed shortens the tick (F3 or the title's Speed entry)
+        let tick = Duration::from_secs_f32(DT / settings::speed().factor());
         let mut steps = 0;
         while now >= next && steps < 5 {
             let controls = input.controls(now);
@@ -454,6 +468,11 @@ fn run(
             }
             game.recording = recorder.is_some();
         }
+        if std::mem::take(&mut input.cycle_speed) {
+            let s = settings::speed().next();
+            settings::choose_speed(s);
+            game.world.say(format!("Speed: {}", s.label()));
+        }
         if std::mem::take(&mut input.cycle_picture) {
             let p = picture::current().next();
             picture::choose(p);
@@ -473,8 +492,8 @@ fn run(
         if now >= next_snapshot {
             let t = &game.tank;
             log::debug!(
-                "snapshot view={:?} pos=({:.2},{:.2}) hdg={:.2} turret={:.2} gear={} speed={:.2} blocked={} shots={} particles={}",
-                game.view, t.x, t.y, t.heading, t.turret, t.gear_label(), t.speed, t.blocked, game.shots.len(), game.particles.len()
+                "snapshot time={:.1} game_speed={} view={:?} pos=({:.2},{:.2}) hdg={:.2} turret={:.2} gear={} speed={:.2} blocked={} shots={} particles={}",
+                game.time, settings::speed().name(), game.view, t.x, t.y, t.heading, t.turret, t.gear_label(), t.speed, t.blocked, game.shots.len(), game.particles.len()
             );
             next_snapshot = now + SNAPSHOT_EVERY;
         }

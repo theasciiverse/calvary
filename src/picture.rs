@@ -97,22 +97,11 @@ pub fn set(p: Picture) {
     CURRENT.store(ALL.iter().position(|&q| q == p).unwrap_or(0) as u8, Ordering::Relaxed);
 }
 
-fn settings_path() -> Option<std::path::PathBuf> {
-    directories::ProjectDirs::from("", "", "calvary").map(|d| d.data_dir().join("settings.txt"))
-}
-
 /// The saved picture mode, if any (`picture = quadrant` in settings.txt,
 /// beside the campaign's progress).
 pub fn load() {
-    let Some(text) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()) else { return };
-    for line in text.lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            if k.trim() == "picture" {
-                if let Some(p) = Picture::parse(v) {
-                    set(p);
-                }
-            }
-        }
+    if let Some(p) = crate::settings::get("picture").as_deref().and_then(Picture::parse) {
+        set(p);
     }
 }
 
@@ -120,20 +109,7 @@ pub fn load() {
 pub fn choose(p: Picture) {
     set(p);
     log::info!("picture {}", p.name());
-    let Some(path) = settings_path() else { return };
-    let mut lines: Vec<String> = std::fs::read_to_string(&path)
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| l.split_once('=').is_none_or(|(k, _)| k.trim() != "picture"))
-        .map(str::to_string)
-        .collect();
-    lines.push(format!("picture = {}", p.name()));
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(&path, lines.join("\n") + "\n") {
-        log::warn!("settings not saved: {e}");
-    }
+    crate::settings::put("picture", p.name());
 }
 
 fn dist(a: Rgb, b: Rgb) -> u32 {

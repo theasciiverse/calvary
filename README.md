@@ -67,7 +67,7 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
 - J switches the route at the nearest junction; U selects nearby units, G
   rallies them, X holds, R sends them back onto the road, Z deselects
 - Tab map, M follow view and first person, + and - zoom, C centre the turret
-- F1 help, F7 picture, F8 sound, F9 next music track, F12 records a film,
+- F1 help, F3 game speed, F7 picture, F8 sound, F9 next music track, F12 records a film,
   Esc back
 - Gamepad: left stick drives, right stick aims (click to lock), RT gun,
   LT machine gun, X rockets, d-pad and A build, Y map, Start help
@@ -78,6 +78,8 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
 - `--no-intro` skips the opening, `--mute` starts silent
 - `--picture half|quadrant|sextant|octant`: the picture for this run (see
   Picture below)
+- `--speed normal|fast|faster`: the game speed for this run (1x, 1.5x,
+  2x); F3 or the title's Speed entry changes it and remembers it
 - `--edit maps/x.cmap`, `--new NAME WxH TILE`: the map editor (F5 plays
   the map from inside it, I sets its rules)
 - `--film FILE`: play a recorded film
