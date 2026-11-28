@@ -1062,7 +1062,7 @@ delighted. The source headers name Jonathan Clark at
 golgotha_source@usa.net (1998, almost certainly dead). Dave Taylor has been
 findable over the years in Linux gaming and id Software alumni circles.
 Patrick Grawehr (the Golgotha Forever revival) deserves the same note.
-Current contact details: not researched yet.
+Looking up their contact details is off the list (David, 2026-11-28).
 
 (Cross-reference: this contact is also tracked in the Asciiverse outreach
 CLAUDE.md as a courtesy notification. Update that entry to the Calvary name
