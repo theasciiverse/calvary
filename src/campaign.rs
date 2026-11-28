@@ -961,6 +961,76 @@ mod tests {
         }
     }
 
+    /// Every mission played for a minute through the whole game, the way a
+    /// player would: the supertank drives, turns, fires all three weapons,
+    /// units are built, and every view is drawn in every picture mode on the
+    /// way. Nothing may panic, and nothing may end up at a position that is
+    /// not a number. (The game speed only changes how often the tick comes
+    /// round, so it needs no separate run here.)
+    #[test]
+    fn campaign_smoke() {
+        use crate::game::{Game, View};
+        use crate::picture::{self, Picture};
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+        let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+        let views = [View::Tactical, View::Strategy, View::Chase, View::First];
+        for m in MISSIONS {
+            let (level, name, _) = map(m).unwrap();
+            let mut g = Game::from_level(&name, &level);
+            g.help = false;
+            let units: Vec<&'static str> = crate::world::BUILDABLE.iter().copied().filter(|k| g.world.offers(Team::Player, k)).collect();
+            let start = (g.tank.x, g.tank.y);
+            let mut fired = 0;
+            for tick in 0..30 * 60usize {
+                let sec = tick / 30;
+                let c = crate::tank::Controls {
+                    // up through the gears, turning one way then the other
+                    gear_step: i32::from(tick % 90 == 0 && sec < 50) - i32::from(tick == 30 * 50),
+                    turn: [0.0, 1.0, 0.0, -1.0][(sec / 4) % 4],
+                    turret: [0.5, 0.0, -0.5][(sec / 7) % 3],
+                    fire_main: tick % 20 == 0,
+                    fire_chain: tick % 4 == 0 && sec % 6 < 2,
+                    fire_missile: tick % 150 == 75,
+                    ..Default::default()
+                };
+                g.update(&c);
+                fired += g.shots.len();
+                if tick % 150 == 0 && !units.is_empty() {
+                    g.world.order(Team::Player, units[(tick / 150) % units.len()]);
+                }
+                if tick % (30 * 15) == 0 {
+                    for (k, p) in picture::ALL.into_iter().enumerate() {
+                        picture::set(p);
+                        g.view = views[(sec / 15 + k) % views.len()];
+                        g.camera = None;
+                        crate::render::follow_camera(&mut g, Rect::new(0, 0, 120, 36));
+                        term.draw(|f| crate::render::draw(f, &g)).unwrap();
+                    }
+                }
+            }
+            assert!((g.tank.x - start.0).hypot(g.tank.y - start.1) > 1.0, "{name}: the supertank never got moving");
+            assert!(fired > 0, "{name}: nothing was fired");
+            let bad = |x: f32, y: f32| !x.is_finite() || !y.is_finite();
+            assert!(!bad(g.tank.x, g.tank.y), "{name}: the supertank is at ({}, {})", g.tank.x, g.tank.y);
+            for e in &g.world.entities {
+                assert!(!bad(e.x, e.y), "{name}: {} at ({}, {})", e.kind, e.x, e.y);
+            }
+            for b in &g.world.bolts {
+                assert!(!bad(b.x, b.y), "{name}: a {} shot at ({}, {})", b.weapon, b.x, b.y);
+            }
+            // and the end of the minute in every view and mode
+            for p in picture::ALL {
+                picture::set(p);
+                for v in views {
+                    g.view = v;
+                    term.draw(|f| crate::render::draw(f, &g)).unwrap();
+                }
+            }
+        }
+        picture::set(Picture::Half);
+    }
+
     /// Every mission's map loads, has our HQ and supertank start, and its
     /// rules all apply (none already true before the battle).
     #[test]
