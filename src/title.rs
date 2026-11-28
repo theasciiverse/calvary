@@ -362,19 +362,39 @@ fn draw(f: &mut Frame, t: f32, items: &[Item], pick: usize, mission: usize, page
     match page {
         Page::Main => {
             // the menu sits low, just above the dedication, leaving the
-            // middle of the screen to the Earth
+            // middle of the screen to the Earth; the place caption goes two
+            // rows above it, and never higher than two rows under the
+            // subtitle. A menu longer than the room scrolls with the pick.
+            let ded = area.y + area.height.saturating_sub(4 + dedication_rows(area.width));
             let foot = area.y + area.height.saturating_sub(3 + (area.height / 12).clamp(2, 6));
-            y = foot.saturating_sub(items.len() as u16 + 2).max(y + 2);
+            let first = y + 4;
+            let last = ded.saturating_sub(1).max(first + 1); // exclusive
+            let room = (last - first) as usize;
+            let shown = items.len().min(room);
+            let top = if items.len() <= room { 0 } else { pick.saturating_sub(shown / 2).min(items.len() - shown) };
+            y = foot.saturating_sub(shown as u16 + 2).max(first).min(last - shown as u16);
             if let Some((name, lat, lon)) = place {
                 let ns = if lat >= 0.0 { 'N' } else { 'S' };
                 let ew = if lon >= 0.0 { 'E' } else { 'W' };
                 let caption = format!("{name}   {:.1}°{ns} {:.1}°{ew}", lat.abs(), lon.abs());
-                line(f, y.saturating_sub(2), Line::from(Span::styled(caption, Style::default().fg(AMBER))));
+                line(f, y - 2, Line::from(Span::styled(caption, Style::default().fg(AMBER))));
             }
             for (i, item) in items.iter().enumerate() {
+                if i < top || i >= top + shown {
+                    rows.push(Rect::default());
+                    continue;
+                }
                 let label = item.label(mission);
                 let selected = i == pick;
-                let text = if selected { format!("> {label} <") } else { label.clone() };
+                let more = (i == top && top > 0) || (i + 1 == top + shown && top + shown < items.len());
+                let text = if selected {
+                    format!("> {label} <")
+                } else if more {
+                    let arrow = if i == top { '▴' } else { '▾' };
+                    format!("{arrow} {label} {arrow}")
+                } else {
+                    label.clone()
+                };
                 let style = if selected { Style::default().fg(Color::Black).bg(AMBER).add_modifier(Modifier::BOLD) } else { Style::default().fg(GREEN) };
                 line(f, y, Line::from(Span::styled(format!(" {text} "), style)));
                 let w = text.chars().count() as u16 + 2;
@@ -387,10 +407,9 @@ fn draw(f: &mut Frame, t: f32, items: &[Item], pick: usize, mission: usize, page
     }
     // the dedication, on every title page
     // the dedication sits low, two rows above the bottom edge
-    let thanks = ["For Dave Taylor, Jonathan Clark, Carly Taylor and the whole team.", "Twenty-eight years on, it is finished."];
     // on one line when it fits, else on two, the whole block a row higher
-    let wide = area.width as usize > thanks[0].len() + thanks[1].len() + 1;
-    let rows_of_thanks: Vec<String> = if wide { vec![thanks.join(" ")] } else { thanks.iter().map(|t| t.to_string()).collect() };
+    let wide = dedication_rows(area.width) == 1;
+    let rows_of_thanks: Vec<String> = if wide { vec![THANKS.join(" ")] } else { THANKS.iter().map(|t| t.to_string()).collect() };
     let foot = area.y + area.height.saturating_sub(4 + rows_of_thanks.len() as u16);
     line(f, foot, Line::from(Span::styled("Built on GOLGOTHA (1998) by Crack dot Com, given to the world in the public domain.", Style::default().fg(DIM))));
     for (k, t) in rows_of_thanks.iter().enumerate() {
@@ -399,6 +418,14 @@ fn draw(f: &mut Frame, t: f32, items: &[Item], pick: usize, mission: usize, page
     let last = foot + 1 + rows_of_thanks.len() as u16;
     line(f, last, Line::from(vec![Span::styled("ASCIIVERSE", Style::default().fg(AMBER)), Span::styled("  2026", Style::default().fg(DIM))]));
     rows
+}
+
+const THANKS: [&str; 2] = ["For Dave Taylor, Jonathan Clark, Carly Taylor and the whole team.", "Twenty-eight years on, it is finished."];
+
+/// The dedication's thank-you takes one row when the window is wide enough
+/// for both sentences side by side, else two.
+fn dedication_rows(width: u16) -> u16 {
+    if width as usize > THANKS[0].len() + THANKS[1].len() + 1 { 1 } else { 2 }
 }
 
 fn draw_epigraph(f: &mut Frame, area: Rect, t: f32) {
