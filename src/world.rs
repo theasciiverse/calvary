@@ -381,6 +381,24 @@ impl Entity {
         self.class == Class::Plane || (self.class == Class::Vehicle && flies(&self.kind))
     }
 
+    /// How high it flies over the ground, in cells, for blasts: the
+    /// original measures a blast's reach in three dimensions
+    /// (`g1_apply_damage`). Helicopters keep `FLY_HEIGHT` (1.5, in
+    /// `objs/map_piece.h`), money planes twice that; jets and bombers fly at
+    /// their air path's heights, about 2.2 over the ground on `test`
+    /// (1.05 to 3.94), which our maps do not store, so 2.2.
+    pub fn flight_height(&self) -> f32 {
+        if !self.airborne() {
+            0.0
+        } else if self.kind == "helicopter" {
+            1.5
+        } else if self.class == Class::Plane {
+            3.0
+        } else {
+            2.2
+        }
+    }
+
     /// The original's `HIT_GROUND` and `HIT_AERIAL`, as each object sets
     /// them (`objs/*.cpp`): what its weapon can be turned on. Jets only
     /// fight aircraft; cobras, electric cars, bombers and the big guns
@@ -2336,10 +2354,19 @@ impl World {
         self.crack_ice(x, y, w.radius, w.damage);
         self.strike_holy(x, y, w.radius, team);
         let victims: Vec<usize> = if w.area {
+            // a blast goes off where the shot meets its target: up in the
+            // air on an aircraft it was aimed at, else on the ground; its
+            // reach counts height, so a small blast on the ground misses
+            // what flies over it
+            let h = direct.map_or(0.0, |d| self.entities[d].flight_height());
             (0..self.entities.len())
                 .filter(|&j| {
                     let e = &self.entities[j];
-                    e.is_target() && team.hostile(e.team) && (e.x - x).hypot(e.y - y) <= w.radius + e.radius()
+                    // a body's size widens the reach sideways only, so on
+                    // the ground this is the reach it always was
+                    let side = ((e.x - x).hypot(e.y - y) - e.radius()).max(0.0);
+                    let d = side.hypot(e.flight_height() - h);
+                    e.is_target() && team.hostile(e.team) && (Some(j) == direct || d <= w.radius)
                 })
                 .collect()
         } else {
@@ -2594,6 +2621,39 @@ mod rules {
         // the supertank's cost (10000) is above the first threshold (1000)
         assert_eq!(w.points, 10000);
         assert_eq!(w.upgrade_level(), 1);
+    }
+
+    #[test]
+    fn blasts_reach_up_only_as_far_as_their_radius() {
+        let mut w = World::from_level(&Level::parse(LEVELS[0].data).unwrap());
+        // far from everything else, at (5, 5) and round it
+        let mut put = |w: &mut World, kind: &str, x: f32| {
+            let mut e = Entity::shown(kind, Class::Vehicle, Team::Enemy, 10000.0);
+            (e.x, e.y) = (x, 5.0);
+            w.entities.push(e);
+            w.entities.len() - 1
+        };
+        let heli = put(&mut w, "helicopter", 5.0);
+        let jet = put(&mut w, "jet", 5.0);
+        let tank = put(&mut w, "peon_tank", 6.0);
+        let hp = |w: &World| [heli, jet, tank].map(|i| w.entities[i].hp);
+        let full = hp(&w);
+        // a heavy rocket (radius 2) on the ground: the helicopter at 1.5 is
+        // within reach, the jet at 2.2 is not, the tank beside it is
+        w.damage("heavy_rocket", 5.0, 5.0, None, Team::Player);
+        let after = hp(&w);
+        assert!(after[0] < full[0] && after[1] == full[1] && after[2] < full[2], "{after:?}");
+        // a guided missile (radius 1.5) bursting on the helicopter: the jet
+        // 0.7 higher is in the blast, the tank 1.5 below and a cell away is not
+        let before = hp(&w);
+        w.damage("guided_missile", 5.0, 5.0, Some(heli), Team::Player);
+        let after = hp(&w);
+        assert!(after[0] < before[0] && after[1] < before[1] && after[2] == before[2], "{after:?}");
+        // a nuke (radius 4) reaches them all
+        let before = hp(&w);
+        w.damage("nuke_missile", 5.0, 5.0, None, Team::Player);
+        let after = hp(&w);
+        assert!((0..3).all(|k| after[k] < before[k]), "{after:?}");
     }
 
     #[test]

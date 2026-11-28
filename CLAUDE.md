@@ -521,8 +521,18 @@ object rotation, a tile-transition helper for coastlines.
    launcher fires only at supertanks (its own `can_attack`). Not ported:
    the original's superguns and launchers lack `TARGETABLE` (no unit
    could attack them), which would leave the campaign's supergun
-   objectives to the supertank alone; and area blasts still reach
-   aircraft over them.
+   objectives to the supertank alone.
+   Blasts reach in three dimensions, as `g1_apply_damage` measures them
+   (done 2026-11-28): helicopters fly at the original's `FLY_HEIGHT`
+   1.5, money planes at 3, jets and bombers at 2.2 (the usual height of
+   `test`'s air path nodes; our maps keep none), and a shot aimed at an
+   aircraft bursts at its height. So a heavy rocket (radius 2) on the
+   ground catches a helicopter over it but not a jet; a nuke catches
+   both. A body's size widens the reach sideways only, so ground blasts
+   are unchanged. Still ours, not the original's: full damage across the
+   whole radius (the original falls off linearly to nothing at the
+   edge), and blasts spare our own side (the original's "smack up
+   everyone").
 7. **Sound (done, 2026-10-04).** The 15 original tracks (`data/music`)
    and the original sfx set (`data/sfx`, 102 files) are bundled and the
    ones in use are compiled into the binary (`src/audio.rs`), decoded by
