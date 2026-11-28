@@ -104,6 +104,10 @@ pub struct Game {
     pub look: (f32, f32),
     /// The follow camera's heading, easing after the tank's.
     pub chase_heading: f32,
+    /// The follow camera swings after the turret, not the hull (L; set by
+    /// the battle loop from the saved choice, so films and the credits'
+    /// autopilot keep the hull camera).
+    pub turret_camera: bool,
     /// The view to return to when the strategy map closes.
     prev_view: View,
     /// Mouse aim point on screen, for the crosshair.
@@ -125,6 +129,8 @@ pub struct Game {
     pub zoom: usize,
     /// Help window open; the simulation is paused while it is.
     pub help: bool,
+    /// Lines the help window is scrolled down, when it does not fit.
+    pub help_scroll: u16,
     /// Map position of the tactical view's top-left corner; None until the first
     /// frame knows the screen size (see `render::follow_camera`).
     pub camera: Option<(f32, f32)>,
@@ -166,6 +172,7 @@ impl Game {
             hide_tank: false,
             look: (0.0, 0.0),
             chase_heading: 0.0,
+            turret_camera: false,
             prev_view: View::Tactical,
             crosshair: None,
             show_aim: true,
@@ -178,6 +185,7 @@ impl Game {
             view: View::Tactical,
             zoom: crate::render::DEFAULT_ZOOM,
             help: true,
+            help_scroll: 0,
             camera: None,
             time: 0.0,
             rng: 0x9E37_79B9_7F4A_7C15,
@@ -374,7 +382,9 @@ impl Game {
         }
         self.aim_range = c.aim_range;
         // the follow camera swings round after the hull, not with it
-        let d = (self.tank.heading - self.chase_heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        // or after the turret, when the player has chosen that (L)
+        let after = if self.turret_camera { self.tank.aim() } else { self.tank.heading };
+        let d = (after - self.chase_heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         self.chase_heading += d * 0.08;
         let gear = self.tank.gear;
         let (px, py) = (self.tank.x, self.tank.y);

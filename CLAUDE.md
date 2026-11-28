@@ -384,9 +384,13 @@ helper for coastlines.
   renderer and finds the ground under the pointer (or, pointing at the
   sky, aims along that column at full range); left button main gun, right
   button machine gun (no selecting by click in this view). The camera
-  follows the hull, so a turret locked
-  far to the side can have its target off screen (a turret-follow camera is
-  an option). Frame time, `cargo test --release chase_frame_time --
+  follows the hull, so a turret locked far to the side can have its
+  target off screen; L (2026-11-28) swings it after the turret instead,
+  saved as `camera = turret` in `settings.txt`, and then the mouse steers
+  the turret like a stick, as in first person (pointing at the ground
+  would chase itself round as the camera turns). Films and the credits'
+  autopilot keep the hull camera (`Game::turret_camera` is set only by
+  the battle loop). Frame time, `cargo test --release chase_frame_time --
   --ignored --nocapture`: about 1.2 ms at 160x45, 2.5 ms at 300x100.
 - **First person (built, 2026-10-29):** the original's action mode, the
   third entry in M's cycle (top-down, follow, first person). The same
@@ -614,9 +618,10 @@ bridger, 9/0/B helicopter/jet/bomber at the airbase,
 J switch route at the nearest junction (or click a junction), unit
 commands (click/drag select, right-click to move or attack; U , . G X R Z), T turret lock (tracks the nearest
 enemy within 14 cells and aims shells at its height), TAB
-strategy view, M follow mode then first person, F3 game speed, F7 picture mode, `+`/`=` and `-` zoom the tactical view (1, 2, 4 or 6
+strategy view, M follow mode then first person, L follow camera after the turret, F3 game speed, F7 picture mode, `+`/`=` and `-` zoom the tactical view (1, 2, 4 or 6
 columns per map cell; contour spacing scales with it), `[` `]` previous/next level, F1/H/? help window (opens
-at start, pauses the game), ESC closes help or quits. With the kitty
+at start, pauses the game; two columns from 156 columns wide, otherwise
+Up/Down, Page Up/Down, Home/End or the wheel scroll it), ESC closes help or quits. With the kitty
 keyboard protocol keys are exact; otherwise a key counts as held while OS
 repeats keep arriving.
 

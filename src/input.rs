@@ -118,6 +118,7 @@ pub struct Input {
     /// F7: the next picture mode (`picture.rs`).
     pub cycle_picture: bool,
     pub cycle_speed: bool,
+    pub toggle_camera: bool,
     /// Unit command keys: U nearby, , . cycle, G rally, X hold, R resume, Z clear.
     pub unit_key: Option<char>,
 }
@@ -163,6 +164,7 @@ impl Input {
             toggle_sound: false,
             cycle_picture: false,
             cycle_speed: false,
+            toggle_camera: false,
             toggle_film: false,
             unit_key: None,
         }
@@ -215,6 +217,7 @@ impl Input {
             KeyCode::Char('m') | KeyCode::Char('M') => self.cycle_view = true,
             KeyCode::Char(']') => self.level_step += 1,
             KeyCode::Char('j') | KeyCode::Char('J') => self.switch_route = true,
+            KeyCode::Char('l') | KeyCode::Char('L') => self.toggle_camera = true,
             KeyCode::Char('t') | KeyCode::Char('T') => self.toggle_lock = true,
             KeyCode::F(9) => self.next_track = true,
             KeyCode::F(8) => self.toggle_sound = true,

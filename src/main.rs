@@ -337,11 +337,38 @@ fn run(
         if event::poll(next.saturating_duration_since(Instant::now()))? {
             loop {
                 match event::read()? {
+                    // while the help is open, the arrows and pages scroll it
+                    // (and never reach the gears)
+                    Event::Key(k) if game.help && matches!(k.code, event::KeyCode::Up | event::KeyCode::Down | event::KeyCode::PageUp | event::KeyCode::PageDown | event::KeyCode::Home | event::KeyCode::End) => {
+                        log::debug!("key {:?} (help)", k);
+                        if k.kind != event::KeyEventKind::Release {
+                            let s = game.help_scroll as i32;
+                            let s = match k.code {
+                                event::KeyCode::Up => s - 1,
+                                event::KeyCode::Down => s + 1,
+                                event::KeyCode::PageUp => s - 10,
+                                event::KeyCode::PageDown => s + 10,
+                                event::KeyCode::Home => 0,
+                                _ => i32::MAX,
+                            };
+                            let size: ratatui::layout::Rect = terminal.size()?.into();
+                            game.help_scroll = s.clamp(0, render::help_max_scroll(size) as i32) as u16;
+                        }
+                    }
                     Event::Key(k) => {
                         log::debug!("key {:?}", k);
                         input.on_key(k, Instant::now());
                     }
-                    Event::Mouse(m) if !game.help => {
+                    Event::Mouse(m) if game.help => {
+                        let d = match m.kind {
+                            MouseEventKind::ScrollUp => -3,
+                            MouseEventKind::ScrollDown => 3,
+                            _ => 0,
+                        };
+                        let size: ratatui::layout::Rect = terminal.size()?.into();
+                        game.help_scroll = (game.help_scroll as i32 + d).clamp(0, render::help_max_scroll(size) as i32) as u16;
+                    }
+                    Event::Mouse(m) => {
                         let size: ratatui::layout::Rect = terminal.size()?.into();
                         on_mouse(&mut game, input, size, m);
                     }
@@ -437,6 +464,7 @@ fn run(
         let now = Instant::now();
         // the game speed shortens the tick (F3 or the title's Speed entry)
         let tick = Duration::from_secs_f32(DT / settings::speed().factor());
+        game.turret_camera = settings::turret_camera();
         let mut steps = 0;
         while now >= next && steps < 5 {
             let controls = input.controls(now);
@@ -467,6 +495,11 @@ fn run(
                 }
             }
             game.recording = recorder.is_some();
+        }
+        if std::mem::take(&mut input.toggle_camera) {
+            let on = !settings::turret_camera();
+            settings::choose_turret_camera(on);
+            game.world.say(if on { "Follow camera: after the turret" } else { "Follow camera: after the hull" });
         }
         if std::mem::take(&mut input.cycle_speed) {
             let s = settings::speed().next();
@@ -640,8 +673,9 @@ fn mouse_aim(game: &mut Game, input: &mut Input, size: ratatui::layout::Rect) {
         return;
     }
     let Some(pos) = input.mouse_at else { return };
-    if game.view == game::View::First {
-        // first person: the camera turns with the turret, so the pointer
+    if game.view == game::View::First || (game.view == game::View::Chase && game.turret_camera) {
+        // first person (and follow mode with the camera after the
+        // turret): the camera turns with the turret, so the pointer
         // steers it like a stick, faster the further it is from the middle,
         // and the shell lands on the ground under it
         let (map, _) = render::split(size);
@@ -722,6 +756,34 @@ mod tests {
 
     fn mouse(kind: MouseEventKind, at: (u16, u16)) -> MouseEvent {
         MouseEvent { kind, column: at.0, row: at.1, modifiers: KeyModifiers::NONE }
+    }
+
+    #[test]
+    fn the_follow_camera_can_swing_after_the_turret() {
+        let size = Rect::new(0, 0, 160, 45);
+        let mut game = Game::new(0).unwrap();
+        game.help = false;
+        game.cycle_view();
+        let turn = crate::tank::Controls { turret: 1.0, ..Default::default() };
+        let off = |g: &Game, a: f32| ((a - g.chase_heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI).abs();
+        // after the hull (the default), a turned turret leaves the camera be
+        for _ in 0..60 {
+            game.update(&turn);
+        }
+        assert!(off(&game, game.tank.heading) < 0.05 && off(&game, game.tank.aim()) > 0.5, "turret {}", game.tank.turret);
+        // after the turret, the camera comes round to the gun
+        game.turret_camera = true;
+        for _ in 0..90 {
+            game.update(&crate::tank::Controls::default());
+        }
+        assert!(off(&game, game.tank.aim()) < 0.05, "camera {} aim {}", game.chase_heading, game.tank.aim());
+        // and the pointer steers the turret like a stick, a little at a time
+        let mut input = Input::new(false);
+        on_mouse(&mut game, &mut input, size, mouse(MouseEventKind::Moved, (150, 34)));
+        mouse_aim(&mut game, &mut input, size);
+        let (angle, _) = input.mouse_aim.expect("aiming");
+        let step = (angle - game.tank.aim() + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        assert!(step > 0.0 && step < 0.1, "a stick's step, not a jump: {step}");
     }
 
     #[test]

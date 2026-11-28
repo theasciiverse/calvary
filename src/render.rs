@@ -788,7 +788,7 @@ pub fn draw(f: &mut Frame, g: &Game) {
     draw_hud(f, hud, g);
     draw_drag(f, g);
     if g.help {
-        draw_help(f, f.area());
+        draw_help(f, f.area(), g.help_scroll);
     }
 }
 
@@ -804,7 +804,7 @@ const HELP: &[(&str, &str)] = &[
     ("Enter", "heavy rocket (later vortex, then nuke); you carry two"),
     ("", ""),
     ("", "VIEW"),
-    ("M", "top-down view / follow mode (behind the tank) / first person"),
+    ("M", "top-down / follow mode (behind the tank) / first person"),
     ("Tab", "whole map, and back"),
     ("+ / - / wheel", "zoom the tactical view in / out"),
     ("", ""),
@@ -817,7 +817,7 @@ const HELP: &[(&str, &str)] = &[
     ("G X R Z", "rally on me, hold, back to route, clear selection"),
     ("", ""),
     ("", "GAMEPAD"),
-    ("Sticks", "left drives, right aims; click left to centre, right to lock"),
+    ("Sticks", "left drives, right aims; click: left centres, right locks"),
     ("RT LT X", "main gun, machine gun, rocket"),
     ("LB RB", "zoom out / in"),
     ("D-pad", "left/right pick a unit, A builds; up rally, down hold"),
@@ -839,44 +839,114 @@ const HELP: &[(&str, &str)] = &[
     ("F9 / F8", "next music track / sound on or off (start with --mute)"),
     ("F7", "picture: half blocks, quadrants, sextants, octants"),
     ("F3", "game speed: normal, fast (1.5x), faster (2x)"),
-    ("F12", "record a film of the battle (again to stop; saved in films/)"),
+    ("L", "follow camera after the hull, or after the turret"),
+    ("F12", "record a film of the battle (again to stop; in films/)"),
     ("Esc", "close help, or quit"),
     ("", ""),
     ("", "Rock edges, deep water and steep slopes stop the tank."),
 ];
 
-pub fn draw_help(f: &mut Frame, full: Rect) {
-    let lines: Vec<Line> = HELP
-        .iter()
-        .map(|&(key, text)| {
-            if key.is_empty() {
-                let heading = text.chars().all(|c| c.is_uppercase() || c == ' ') && !text.is_empty();
-                let style = if heading { Style::default().fg(AMBER).add_modifier(Modifier::BOLD) } else { Style::default().fg(DIM) };
-                Line::from(Span::styled(format!(" {text}"), style))
-            } else {
-                Line::from(vec![
-                    Span::styled(format!(" {key:<18}"), Style::default().fg(AMBER)),
-                    Span::styled(text, Style::default().fg(GREEN)),
-                ])
-            }
-        })
-        .collect();
-    let w = 78.min(full.width);
-    let h = (lines.len() as u16 + 2).min(full.height);
+/// How far the help can scroll in a terminal of this size (none when it
+/// fits, or shows as two columns).
+pub fn help_max_scroll(full: Rect) -> u16 {
+    help_layout(full).2
+}
+
+/// The help's layout: two columns or not, its height, and how far it can
+/// scroll.
+fn help_layout(full: Rect) -> (bool, u16, u16) {
+    let split = HELP.iter().position(|&(k, t)| k.is_empty() && t == "GAMEPAD").unwrap_or(HELP.len());
+    let rows2 = split.max(HELP.len() - split) as u16;
+    let two = full.width >= 2 * HELP_COL && rows2 + 2 <= full.height;
+    let rows = if two { rows2 } else { HELP.len() as u16 };
+    let h = (rows + 2).min(full.height);
+    (two, h, if two { 0 } else { rows.saturating_sub(h.saturating_sub(2)) })
+}
+
+const HELP_COL: u16 = 78;
+
+/// The controls window. Two columns side by side when the terminal is wide
+/// enough, which fits in 45 rows; otherwise one column, scrolled `scroll`
+/// lines down when it does not fit (arrows, Page Up/Down or the wheel).
+pub fn draw_help(f: &mut Frame, full: Rect, scroll: u16) {
+    let line = |&(key, text): &(&'static str, &'static str)| -> Line<'static> {
+        if key.is_empty() {
+            let heading = text.chars().all(|c| c.is_uppercase() || c == ' ') && !text.is_empty();
+            let style = if heading { Style::default().fg(AMBER).add_modifier(Modifier::BOLD) } else { Style::default().fg(DIM) };
+            Line::from(Span::styled(format!(" {text}"), style))
+        } else {
+            Line::from(vec![Span::styled(format!(" {key:<18}"), Style::default().fg(AMBER)), Span::styled(text, Style::default().fg(GREEN))])
+        }
+    };
+    const COL: u16 = HELP_COL;
+    // the second column starts at the GAMEPAD heading
+    let split = HELP.iter().position(|&(k, t)| k.is_empty() && t == "GAMEPAD").unwrap_or(HELP.len());
+    let (left, right) = HELP.split_at(split);
+    let (two, h, max) = help_layout(full);
+    let w = if two { 2 * COL } else { COL.min(full.width) };
+    let rows = if two { left.len().max(right.len()) } else { HELP.len() } as u16;
+    let inner = h.saturating_sub(2);
+    let scroll = scroll.min(max);
+    let more = max > 0;
     let area = Rect { x: full.x + (full.width - w) / 2, y: full.y + (full.height - h) / 2, width: w, height: h };
+    let hint = if more { " F1 / H / Esc to close, Up/Down or the wheel to scroll " } else { " F1 / H / Esc to close, pad: Start, A or B " };
     let block = Block::bordered()
         .border_type(BorderType::Double)
         .border_style(Style::default().fg(GREEN))
         .title(Span::styled(" CALVARY: CONTROLS ", Style::default().fg(Color::Black).bg(AMBER).add_modifier(Modifier::BOLD)))
-        .title_bottom(Span::styled(" F1 / H / Esc to close, pad: Start, A or B ", Style::default().fg(DIM)))
+        .title_bottom(Span::styled(hint, Style::default().fg(DIM)))
         .style(Style::default().bg(Color::Black));
     f.render_widget(Clear, area);
-    f.render_widget(Paragraph::new(lines).block(block), area);
+    let body = block.inner(area);
+    f.render_widget(block, area);
+    if two {
+        let half = Rect { width: COL, ..body };
+        f.render_widget(Paragraph::new(left.iter().map(line).collect::<Vec<_>>()), half);
+        f.render_widget(Paragraph::new(right.iter().map(line).collect::<Vec<_>>()), Rect { x: body.x + COL, width: body.width.saturating_sub(COL), ..body });
+    } else {
+        f.render_widget(Paragraph::new(HELP.iter().map(line).collect::<Vec<_>>()).scroll((scroll, 0)), body);
+        if more {
+            // a mark at the right edge where more lies above or below
+            let at = |f: &mut Frame, y: u16, c: &str| f.render_widget(Paragraph::new(Span::styled(c.to_string(), Style::default().fg(AMBER))), Rect { x: area.x + area.width.saturating_sub(2), y, width: 1, height: 1 });
+            if scroll > 0 {
+                at(f, body.y, "▴");
+            }
+            if scroll + inner < rows {
+                at(f, body.y + body.height.saturating_sub(1), "▾");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every line of the help shows whole: side by side at 160x45, and
+    /// scrolled into view at the smallest playable size.
+    #[test]
+    fn the_help_shows_every_line() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+        let text = |w: u16, h: u16, scroll: u16| {
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            term.draw(|f| draw_help(f, f.area(), scroll)).unwrap();
+            let b = term.backend().buffer().clone();
+            (0..h).map(|y| (0..w).map(|x| b[(x, y)].symbol().to_string()).collect::<String>()).collect::<Vec<_>>().join("\n")
+        };
+        let wide = text(160, 45, 0);
+        assert_eq!(help_max_scroll(Rect::new(0, 0, 160, 45)), 0);
+        for &(_, t) in HELP {
+            assert!(wide.contains(t), "missing at 160x45: {t}");
+        }
+        let small = Rect::new(0, 0, 100, 30);
+        let max = help_max_scroll(small);
+        assert!(max > 0);
+        let (top, bottom) = (text(100, 30, 0), text(100, 30, max));
+        for &(_, t) in HELP {
+            assert!(top.contains(t) || bottom.contains(t), "missing at 100x30: {t}");
+        }
+    }
 
     /// No panics at any terminal size, in either view, with or without help.
     #[test]

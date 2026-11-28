@@ -412,7 +412,7 @@ fn draw(f: &mut Frame, t: f32, items: &[Item], pick: usize, mission: usize, page
                 y += 1;
             }
         }
-        Page::Controls => render::draw_help(f, area),
+        Page::Controls => render::draw_help(f, area, 0),
         Page::Credits => {}
     }
     // the dedication, on every title page

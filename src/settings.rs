@@ -2,7 +2,7 @@
 //! progress, one `key = value` a line (the picture mode, the game speed).
 //! Also the game speed itself.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 fn path() -> Option<std::path::PathBuf> {
     directories::ProjectDirs::from("", "", "calvary").map(|d| d.data_dir().join("settings.txt"))
@@ -100,11 +100,27 @@ pub fn choose_speed(s: Speed) {
     put("speed", s.name());
 }
 
-/// Read the saved speed, if any.
+static TURRET_CAMERA: AtomicBool = AtomicBool::new(false);
+
+/// Whether the follow view's camera swings after the turret instead of
+/// the hull (L in battle).
+pub fn turret_camera() -> bool {
+    TURRET_CAMERA.load(Ordering::Relaxed)
+}
+
+/// Choose the follow camera and remember it.
+pub fn choose_turret_camera(on: bool) {
+    TURRET_CAMERA.store(on, Ordering::Relaxed);
+    log::info!("follow camera {}", if on { "turret" } else { "hull" });
+    put("camera", if on { "turret" } else { "hull" });
+}
+
+/// Read the saved speed and follow camera, if any.
 pub fn load() {
     if let Some(s) = get("speed").as_deref().and_then(Speed::parse) {
         set_speed(s);
     }
+    TURRET_CAMERA.store(get("camera").as_deref() == Some("turret"), Ordering::Relaxed);
 }
 
 #[cfg(test)]
