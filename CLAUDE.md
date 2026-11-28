@@ -415,8 +415,11 @@ object rotation, a tile-transition helper for coastlines.
   view frame time (`chase_frame_time`): half 1.3 ms at 160x45, quadrant
   2.7, sextant 3.2, octant 3.5 (8.7 at 300x100). After the idea in
   `games/aftershock/src/av_half.c` (its luminance split; ours picks
-  colour pairs). Which terminals draw octants is not checked (David runs
-  Ghostty 1.4).
+  colour pairs). Ghostty 1.4.0 (David's) draws every glyph the
+  octant table uses as its own sprites (checked in its source at the
+  v1.4.0 tag, `src/font/sprite/draw/`: octants U+1CD00 to U+1CDE5, the
+  U+1CEA0 to U+1CEAB and U+1FB82 to U+1FBE7 extras, block elements), so
+  octants need no font support there.
 
 ## Plan
 
@@ -446,8 +449,12 @@ object rotation, a tile-transition helper for coastlines.
    engineer, money plane, repairer, bomb truck). Buildings fall to the
    supertank, bomb trucks, attack orders, and blasts aimed at what stands
    beside them. (Before the fix one tank buster, whose 18 cells outrange
-   every tower, could siege a base alone.) Not ported: a unit attacking
-   something harmless turns on whoever shoots it (`damage` there).
+   every tower, could siege a base alone.) A unit attacking
+   something harmless turns on whoever shoots it
+   (`g1_map_piece_class::damage`), unless it is a `SPECIALTARGETS` kind;
+   shots carry their shooter for this (done 2026-11-28). Ours: once that
+   shooter is gone the unit goes back to the order it had, where the
+   original left it with no target.
    Superguns (`objs/supergun.cpp`) lob their mortar on an arc, 30 to 45
    degrees under gravity 0.05 a tick squared (`resource/constants.res`),
    so it can be dodged; the table's speed 0 would make it instant. The
