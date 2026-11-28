@@ -320,7 +320,7 @@ path line ending in `bridge` is a bridge spot.
 The map editor (`src/editor.rs`): `calvary --edit maps/x.cmap`, or
 `calvary --new NAME WxH TILE [PATH]` for a blank map (saved to
 `maps/NAME.cmap` by default). It shows the map through the game's own
-renderer. Tools 1-8: raise, lower, smooth, flatten (to the height under
+renderer. Tools 1-9: raise, lower, smooth, flatten (to the height under
 the cursor at the start of a stroke), paint tiles, place objects
 (structures, supertank start, money planes, scenery), draw paths (each
 click adds or joins a node; team A links run forward along the chain,
@@ -346,8 +346,16 @@ eighth of a turn clockwise (Shift+R back), or on open ground sets the
 heading the place tool puts things down at, shown in the status line as
 a compass point; K on a takeover pad, then K on each object, ties them
 to it (K on the pad again ends) (walls, the castle, warships, temples, bones, reindeer
-and a cornice's avalanche all follow it). Open idea: a tile-transition
-helper for coastlines.
+and a cornice's avalanche all follow it). Tool 9, shore (2026-11-28):
+land cells under the brush that touch water take a coast's edge tile
+(the original's own shore sets: sand, rock, marsh, snowy river, lava
+rock; `,` `.` pick one), a side where water lies along one or two
+sides, the wetter corner tile for a point of land, the drier for water
+only cornerwise; which corner is wetter is decided by colour, as the
+original's names say it differently from set to set. Flags stay the
+land's. Each cell is still one colour here, so it makes a one-cell band
+of shallows, softer than a hard edge; it suits sand and rock land best
+(on grass the sand set's pale corners stand out).
 
 ## Rendering
 

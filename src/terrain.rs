@@ -53,6 +53,11 @@ pub fn tile_names() -> Vec<String> {
 }
 
 /// Flags the baked table gives a tile name.
+/// A tile's baked colour, by name.
+pub fn tile_color(name: &str) -> Option<Rgb> {
+    tile_table().by_name.get(&name.to_lowercase()).map(|&(c, _)| c)
+}
+
 pub fn tile_flags_for_name(name: &str) -> u32 {
     tile_flags_for_checksum(check_sum32(name.as_bytes())).unwrap_or(0)
 }

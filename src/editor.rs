@@ -2,8 +2,9 @@
 //! blank one). It edits a `Level` in place and shows it through the game's
 //! own renderer, so what you see is what plays.
 //!
-//! Tools (keys 1-8): raise, lower, smooth, flatten terrain; paint tiles;
-//! place objects; draw paths; erase objects. Arrows/WASD or the mouse move
+//! Tools (keys 1-9): raise, lower, smooth, flatten terrain; paint tiles;
+//! place objects; draw paths; erase objects; shore (land beside water
+//! under the brush takes the chosen coast's edge tiles, `,` `.` the coast). Arrows/WASD or the mouse move
 //! the cursor, Space or the left button applies (hold to keep applying),
 //! `[` `]` brush size, `,` `.` previous/next tile or object kind, T tile set,
 //! F tile flags (water/blocking), P owner, R turns the object under the
@@ -41,9 +42,10 @@ enum Tool {
     Place,
     Path,
     Erase,
+    Shore,
 }
 
-const TOOLS: [(Tool, &str); 8] = [
+const TOOLS: [(Tool, &str); 9] = [
     (Tool::Raise, "raise"),
     (Tool::Lower, "lower"),
     (Tool::Smooth, "smooth"),
@@ -52,7 +54,36 @@ const TOOLS: [(Tool, &str); 8] = [
     (Tool::Place, "place"),
     (Tool::Path, "path"),
     (Tool::Erase, "erase"),
+    (Tool::Shore, "shore"),
 ];
+
+/// The original's shore tiles, the land versions (plain ground): for each
+/// coast, the tile for land with water along one side, for a point of land
+/// with water round a corner, and for land with water only cornerwise (a
+/// small bite of water). In the 1998 engine these were textures turned to
+/// draw the shoreline; here each is a colour between land and water, so a
+/// coast steps down to the water instead of meeting it in a hard edge.
+/// Each coast with its water, which only decides which corner tile is the
+/// wetter one (the original's names do not say it the same way in every set).
+const SHORES: [(&str, [&str; 3], &str); 5] = [
+    ("sand", ["seaandsandside", "seaandsandsmlcorner", "seaandsandbigcorner"], "seawaterfull2"),
+    ("rock", ["seaandrockside", "seaandrocksmlcorner", "seaandrockbigcorner"], "seawaterfull2"),
+    ("marsh", ["marsh-watr_shore", "marsh-watr_peninsula", "marsh-watr_inlet"], "watr1"),
+    ("snowy river", ["watr1_muddy_snow1_side", "watr1_muddy_snow1_shallow_ends", "watr1_muddy_snow1_shallow_inlet"], "watr1"),
+    ("lava rock", ["lavarockside", "lavarockcornersml", "lavarockcornerbig"], "lavafull"),
+];
+
+/// A coast's three tiles in the shore tool's order: one side, a point of
+/// land (the wetter corner), water only cornerwise (the drier corner).
+fn shore_tiles(k: usize) -> [&'static str; 3] {
+    let (_, [side, a, b], water) = SHORES[k];
+    let wet = |n: &str| {
+        let (c, w) = (terrain::tile_color(n).unwrap_or((0, 0, 0)), terrain::tile_color(water).unwrap_or((0, 0, 0)));
+        let d = |p: u8, q: u8| (p as i32 - q as i32).pow(2);
+        d(c.0, w.0) + d(c.1, w.1) + d(c.2, w.2)
+    };
+    if wet(a) <= wet(b) { [side, a, b] } else { [side, b, a] }
+}
 
 /// Tile sets for the palette, by name prefix in the original's texture names
 /// ("used" is whatever the map already has).
@@ -158,6 +189,8 @@ pub struct Editor {
     tile_pick: usize,
     flags: usize,
     object_pick: usize,
+    /// Which coast the shore tool lays (`SHORES`).
+    shore: usize,
     /// Heading the place tool gives what it puts down (R turns it).
     facing: f32,
     /// The takeover pad K is linking objects to, if any.
@@ -210,6 +243,7 @@ impl Editor {
             tile_pick: 0,
             flags: 0,
             object_pick: 0,
+            shore: 0,
             facing: 0.0,
             linking: None,
             owner: 0,
@@ -288,6 +322,68 @@ impl Editor {
             }
         }
         v
+    }
+
+    /// Whether a cell is water: the water flag, or a water tile laid as
+    /// blocking (the original's rivers), but never a shore tile itself.
+    fn is_water(&self, x: usize, y: usize) -> bool {
+        let t = &self.level.tiles[self.level.cell_tiles[y * self.level.width + x] as usize];
+        let name = terrain::tile_name_for(t).unwrap_or_default();
+        if SHORES.iter().any(|(_, s, _)| s.contains(&name.as_str())) {
+            return false;
+        }
+        t.flags & crate::level::TILE_WAVE != 0 || name.contains("water") || name.starts_with("watr")
+    }
+
+    /// The tile id for `name` with `flags`, added to the map's tile list if
+    /// it is not there yet.
+    fn tile_id(&mut self, name: &str, flags: u32) -> u16 {
+        match self.level.tiles.iter().position(|t| t.name == name && t.flags == flags) {
+            Some(i) => i as u16,
+            None => {
+                self.level.tiles.push(TileInfo { name: name.to_string(), checksum: check_sum32(name.as_bytes()), flags, friction: 0.0, damage: 0 });
+                (self.level.tiles.len() - 1) as u16
+            }
+        }
+    }
+
+    /// The shore tool: every land cell under the brush that touches water
+    /// takes the chosen coast's tile for how the water lies round it (one
+    /// side or two facing, a corner, or only cornerwise), keeping its own
+    /// flags, so what could be driven on still can.
+    fn lay_shore(&mut self) {
+        let (cx, cy, r) = (self.cursor.0, self.cursor.1, self.brush);
+        let (w, h) = (self.level.width, self.level.height);
+        let water = |ed: &Self, x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && ed.is_water(x as usize, y as usize);
+        let mut changes = Vec::new();
+        for y in ((cy - r).floor().max(0.0) as usize)..((cy + r).ceil() as usize).min(h) {
+            for x in ((cx - r).floor().max(0.0) as usize)..((cx + r).ceil() as usize).min(w) {
+                if (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy) > r.max(0.5) || self.is_water(x, y) {
+                    continue;
+                }
+                let (xi, yi) = (x as i32, y as i32);
+                let [n, s, e, wst] = [(0, -1), (0, 1), (1, 0), (-1, 0)].map(|(dx, dy)| water(self, xi + dx, yi + dy));
+                let diagonal = [(1, 1), (1, -1), (-1, 1), (-1, -1)].iter().any(|&(dx, dy)| water(self, xi + dx, yi + dy));
+                let sides = [n, s, e, wst].iter().filter(|&&b| b).count();
+                let corner = (n || s) && (e || wst);
+                let which = match () {
+                    _ if corner => 1,
+                    _ if sides > 0 => 0,
+                    _ if diagonal => 2,
+                    _ => continue,
+                };
+                changes.push((x, y, which));
+            }
+        }
+        let set = shore_tiles(self.shore);
+        for &(x, y, which) in &changes {
+            let i = y * w + x;
+            let flags = self.level.tiles[self.level.cell_tiles[i] as usize].flags;
+            self.level.cell_tiles[i] = self.tile_id(set[which], flags);
+        }
+        if !changes.is_empty() {
+            self.message = format!("{} shore cells, {} coast", changes.len(), SHORES[self.shore].0);
+        }
     }
 
     /// K: tie objects to a takeover pad, so they go over to whoever takes
@@ -410,6 +506,7 @@ impl Editor {
                     *h = (*h as f32 + (target - *h as f32) * k.min(1.0) * 0.5).round() as u8;
                 }
             }
+            Tool::Shore => self.lay_shore(),
             Tool::Paint => {
                 let Some(name) = self.current_tile() else { return };
                 let flags = FLAG_SETS[self.flags].0;
@@ -589,6 +686,7 @@ impl Editor {
                 self.palette().len(),
                 FLAG_SETS[self.flags].1
             ),
+            Tool::Shore => format!("coast {} (, .): land beside water under the brush steps down to it", SHORES[self.shore].0),
             Tool::Place => format!("object {}  facing {} (R)  owner {}", OBJECT_KINDS[self.object_pick], compass(self.facing), OWNERS[self.owner].1),
             Tool::Path => format!("path chain {}  roads {} (L)", if self.chain.is_some() { "open" } else { "-" }, ROADS[self.road].1),
             _ => String::new(),
@@ -820,7 +918,7 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                         ed.chain = None;
                         ed.message = format!("path tool draws roads: {}", ROADS[ed.road].1);
                     }
-                    KeyCode::Char(c @ '1'..='8') => {
+                    KeyCode::Char(c @ '1'..='9') => {
                         ed.tool = TOOLS[c as usize - '1' as usize].0;
                         ed.chain = None;
                     }
@@ -836,7 +934,9 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                     KeyCode::Char(']') => ed.brush = (ed.brush + 1.0).min(12.0),
                     KeyCode::Char(',') | KeyCode::Char('.') => {
                         let d: i32 = if k.code == KeyCode::Char('.') { 1 } else { -1 };
-                        if ed.tool == Tool::Place {
+                        if ed.tool == Tool::Shore {
+                            ed.shore = (ed.shore as i32 + d).rem_euclid(SHORES.len() as i32) as usize;
+                        } else if ed.tool == Tool::Place {
                             ed.object_pick = (ed.object_pick as i32 + d).rem_euclid(OBJECT_KINDS.len() as i32) as usize;
                         } else {
                             let n = ed.palette().len().max(1) as i32;
@@ -955,6 +1055,19 @@ fn draw_overlay(f: &mut ratatui::Frame, area: Rect, ed: &Editor) {
     mark(ed.cursor.0, ed.cursor.1, '+', Color::Rgb(255, 180, 40));
 }
 
+/// A heading to the nearest eighth of a turn, in 0..2pi.
+fn snap_heading(t: f32) -> f32 {
+    let step = std::f32::consts::FRAC_PI_4;
+    ((t / step).round() * step).rem_euclid(std::f32::consts::TAU)
+}
+
+/// The compass point a heading faces: 0 is east, and +y runs south on the
+/// map as drawn, so a quarter turn clockwise is south.
+fn compass(t: f32) -> &'static str {
+    let k = (t.rem_euclid(std::f32::consts::TAU) / std::f32::consts::FRAC_PI_4).round() as usize % 8;
+    ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][k]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -996,7 +1109,9 @@ mod tests {
         assert_eq!(compass(ed.level.objects.last().unwrap().theta), "north-east");
         assert!(ed.dirty);
         // and undo puts it back
-        ed.undo.pop().map(|l| ed.level = l);
+        if let Some(l) = ed.undo.pop() {
+            ed.level = l;
+        }
         assert_eq!(compass(ed.level.objects.last().unwrap().theta), "east");
     }
 
@@ -1027,6 +1142,54 @@ mod tests {
         remove_object(&mut ed.level, 0);
         assert_eq!(ed.level.objects[0].kind, "takeover_pad");
         assert_eq!(ed.level.objects[0].takeover, vec![1]);
+    }
+
+    #[test]
+    fn the_shore_tool_steps_land_down_to_the_water() {
+        let mut ed = Editor::new("unused.cmap", Editor::blank(12, 12, "grassfull"), "t".into(), None);
+        let water = ed.tile_id("seawaterfull2", crate::level::TILE_WAVE);
+        // a 3x3 sea at 4..=6, and one more water cell at (8, 4)
+        for y in 4..=6 {
+            for x in 4..=6 {
+                ed.level.cell_tiles[y * 12 + x] = water;
+            }
+        }
+        ed.level.cell_tiles[4 * 12 + 8] = water;
+        // and land at (8, 3) with water to its south only: a side; (7, 3)
+        // has water cornerwise from both pools
+        ed.tool = Tool::Shore;
+        ed.shore = 0;
+        (ed.cursor, ed.brush) = ((6.0, 6.0), 12.0);
+        ed.stroke_started = false;
+        ed.apply();
+        let name = |ed: &Editor, x: usize, y: usize| terrain::tile_name_for(&ed.level.tiles[ed.level.cell_tiles[y * 12 + x] as usize]).unwrap();
+        let [side, point, bite] = shore_tiles(0);
+        assert_eq!((side, point, bite), ("seaandsandside", "seaandsandsmlcorner", "seaandsandbigcorner"), "the wetter corner first");
+        assert_eq!(name(&ed, 5, 3), side, "north of the sea");
+        assert_eq!(name(&ed, 3, 5), side, "west of the sea");
+        assert_eq!(name(&ed, 3, 3), bite, "off the sea's corner");
+        assert_eq!(name(&ed, 7, 4), side, "between the sea and the pool: water east and west");
+        assert_eq!(name(&ed, 7, 3), bite, "water only cornerwise");
+        assert_eq!(name(&ed, 8, 5), side);
+        assert_eq!(name(&ed, 5, 5), "seawaterfull2", "the water stays");
+        assert_eq!(name(&ed, 0, 0), "grassfull", "land away from water stays");
+        // a point of land: water to its north and east
+        let mut ed2 = Editor::new("unused.cmap", Editor::blank(5, 5, "grassfull"), "t".into(), None);
+        let water = ed2.tile_id("seawaterfull2", crate::level::TILE_WAVE);
+        for (x, y) in [(2, 1), (3, 1), (3, 2)] {
+            ed2.level.cell_tiles[y * 5 + x] = water;
+        }
+        ed2.tool = Tool::Shore;
+        (ed2.cursor, ed2.brush) = ((2.5, 2.5), 0.5);
+        ed2.apply();
+        assert_eq!(terrain::tile_name_for(&ed2.level.tiles[ed2.level.cell_tiles[2 * 5 + 2] as usize]).unwrap(), point);
+        // shore tiles keep the land's flags: still ground
+        assert_eq!(ed2.level.tiles[ed2.level.cell_tiles[2 * 5 + 2] as usize].flags, 0);
+        // and it undoes in one step
+        if let Some(l) = ed2.undo.pop() {
+            ed2.level = l;
+        }
+        assert_eq!(terrain::tile_name_for(&ed2.level.tiles[ed2.level.cell_tiles[2 * 5 + 2] as usize]).unwrap(), "grassfull");
     }
 
     #[test]
@@ -1087,17 +1250,4 @@ mod tests {
         assert_eq!(music.as_deref(), Some("Greece.mp3"));
         assert_eq!(back.objects[0].links_r, vec![1]);
     }
-}
-
-/// A heading to the nearest eighth of a turn, in 0..2pi.
-fn snap_heading(t: f32) -> f32 {
-    let step = std::f32::consts::FRAC_PI_4;
-    ((t / step).round() * step).rem_euclid(std::f32::consts::TAU)
-}
-
-/// The compass point a heading faces: 0 is east, and +y runs south on the
-/// map as drawn, so a quarter turn clockwise is south.
-fn compass(t: f32) -> &'static str {
-    let k = (t.rem_euclid(std::f32::consts::TAU) / std::f32::consts::FRAC_PI_4).round() as usize % 8;
-    ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][k]
 }
