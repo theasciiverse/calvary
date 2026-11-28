@@ -297,6 +297,9 @@ pub struct Entity {
     pub carrier: Option<usize>,
     /// Bombers: seconds of bombs still to drop after passing over a target.
     pub bombing: f32,
+    /// The order to go back to after turning on whoever shot us while we
+    /// were busy with something harmless.
+    pub resume: Option<Order>,
     /// A Nephilim still lying under the ground, not yet woken.
     pub asleep: bool,
     /// Going round a road closed by open water: back to this junction,
@@ -330,6 +333,7 @@ impl Entity {
             home: (0.0, 0.0),
             carrier: None,
             bombing: 0.0,
+            resume: None,
             asleep: false,
             detour: None,
         }
@@ -458,7 +462,7 @@ impl PathNode {
 impl Bolt {
     /// A bolt that is only drawn (film playback).
     pub fn shown(x: f32, y: f32) -> Bolt {
-        Bolt { weapon: "", team: Team::Neutral, x, y, from: (x, y), to: (x, y), target: None, speed: 0.0, beam: 0.0 }
+        Bolt { weapon: "", team: Team::Neutral, x, y, from: (x, y), to: (x, y), target: None, shooter: None, speed: 0.0, beam: 0.0 }
     }
 }
 
@@ -473,6 +477,8 @@ pub struct Bolt {
     pub from: (f32, f32),
     pub to: (f32, f32),
     pub target: Option<usize>,
+    /// Who fired it, so the one it hits can turn on them.
+    pub shooter: Option<usize>,
     pub speed: f32,
     /// Remaining display time for instant beams.
     pub beam: f32,
@@ -700,6 +706,7 @@ impl World {
                 home: (o.x, o.y),
                 carrier: None,
                 bombing: 0.0,
+                resume: None,
                 asleep: o.kind == "nephilim",
                 detour: None,
             });
@@ -1349,6 +1356,7 @@ impl World {
                 home: (gx, gy),
                 carrier: None,
                 bombing: 0.0,
+                resume: None,
                 asleep: false,
                 detour: None,
             });
@@ -1409,8 +1417,9 @@ impl World {
         if let Order::Attack(t) = order {
             // gone, or out of our weapon's reach (a jet sent at a tank): the
             // original drops the target (`find_target`)
+            // (one that turned on whoever shot it goes back to its order)
             if !self.entities[i].can_attack(&self.entities[t]) {
-                order = Order::Hold;
+                order = self.entities[i].resume.take().unwrap_or(Order::Hold);
                 self.entities[i].order = order;
             }
         }
@@ -1536,7 +1545,7 @@ impl World {
             e.cooldown = e.stats().map_or(1.0, |s| s.fire_delay).max(1.0) / ORIGINAL_HZ;
             let (x, y, h) = (e.x, e.y, e.heading);
             let (team, w) = (e.team, e.weapon().unwrap_or("dropped_bomb"));
-            self.bolts.push(Bolt { weapon: w, team, x, y, from: (x, y), to: (x + h.cos() * 0.6, y + h.sin() * 0.6), target: None, speed: 2.0, beam: 0.0 });
+            self.bolts.push(Bolt { weapon: w, team, x, y, from: (x, y), to: (x + h.cos() * 0.6, y + h.sin() * 0.6), target: None, shooter: Some(i), speed: 2.0, beam: 0.0 });
         }
         // and it never stops to bomb: it flies on its route, or at its target
         match self.entities[i].order {
@@ -1808,11 +1817,12 @@ impl World {
             from: muzzle,
             to: (t.x, t.y),
             target: Some(target),
+            shooter: Some(i),
             speed,
             beam: BEAM_TIME,
         });
         if speed == 0.0 {
-            self.damage(weapon, t.x, t.y, Some(target), e.team);
+            self.damage_from(weapon, t.x, t.y, Some(target), e.team, false, Some(i));
         }
     }
 
@@ -1833,21 +1843,21 @@ impl World {
             let d = dx.hypot(dy);
             let step = b.speed * dt;
             if d <= step {
-                hits.push((b.weapon, b.to.0, b.to.1, b.target, b.team));
+                hits.push((b.weapon, b.to.0, b.to.1, b.target, b.team, b.shooter));
                 return false;
             }
             b.x += dx / d * step;
             b.y += dy / d * step;
             true
         });
-        for (w, x, y, target, team) in hits {
+        for (w, x, y, target, team, shooter) in hits {
             if w == "lava_bomb" {
                 self.lava_bomb(x, y);
                 continue;
             }
             // a moving target may have left the spot
             let direct = target.filter(|&t| (self.entities[t].x - x).hypot(self.entities[t].y - y) <= self.entities[t].radius() + 0.4);
-            self.damage(w, x, y, direct, team);
+            self.damage_from(w, x, y, direct, team, false, shooter);
             let power = balance::weapon(w).map_or(0.4, |s| if s.area { 0.6 + s.radius * 0.3 } else { 0.4 });
             self.blasts.push(Blast { x, y, power, snow: false });
         }
@@ -2142,7 +2152,7 @@ impl World {
             let to = (vx + a.cos() * r, vy + a.sin() * r);
             // thrown high: about two seconds in the air wherever it lands
             let speed = (r / 2.0).max(1.0);
-            self.bolts.push(Bolt { weapon: "lava_bomb", team: Team::Neutral, x: vx, y: vy, from: (vx, vy), to, target: None, speed, beam: 0.0 });
+            self.bolts.push(Bolt { weapon: "lava_bomb", team: Team::Neutral, x: vx, y: vy, from: (vx, vy), to, target: None, shooter: None, speed, beam: 0.0 });
         }
     }
 
@@ -2313,6 +2323,14 @@ impl World {
     /// A single-target weapon with a tick count (acid, napalm, electric beams)
     /// does its damage once per original tick for that many ticks.
     pub fn damage_by(&mut self, weapon: &str, x: f32, y: f32, direct: Option<usize>, team: Team, by_stank: bool) {
+        let from = if by_stank { self.player_tank } else { None };
+        self.damage_from(weapon, x, y, direct, team, by_stank, from);
+    }
+
+    /// As `damage_by`, naming who fired (`from`), so that what it hits can
+    /// turn on them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn damage_from(&mut self, weapon: &str, x: f32, y: f32, direct: Option<usize>, team: Team, by_stank: bool, from: Option<usize>) {
         let Some(w) = balance::weapon(weapon) else { return };
         self.shake_cornices(x, y, w.radius);
         self.crack_ice(x, y, w.radius, w.damage);
@@ -2328,6 +2346,9 @@ impl World {
             direct.into_iter().filter(|&j| self.entities[j].is_target() && team.hostile(self.entities[j].team)).collect()
         };
         for j in victims {
+            if let Some(a) = from {
+                self.turn_on(j, a);
+            }
             let amount = w.damage_to(&self.entities[j].kind);
             if !w.area && w.radius >= 1.0 {
                 self.burns.push((j, amount, w.radius as u32, by_stank));
@@ -2336,6 +2357,23 @@ impl World {
                 self.hurt_by(j, amount, by_stank);
             }
         }
+    }
+
+    /// Somebody shot us while we were attacking something that cannot
+    /// shoot back: go after them instead (`g1_map_piece_class::damage`).
+    /// The kinds that go for anything (`SPECIALTARGETS`) keep at their
+    /// work. Ours: once the shooter is gone, back to the order we had.
+    fn turn_on(&mut self, j: usize, a: usize) {
+        let (e, by) = (&self.entities[j], &self.entities[a]);
+        let Order::Attack(t) = e.order else { return };
+        if t == a || self.entities[t].dangerous() || e.special_targets() || !by.alive || !e.can_attack(by) {
+            return;
+        }
+        log::debug!("{:?} {} turns from {} on {} that shot it", e.team, e.kind, self.entities[t].kind, by.kind);
+        let e = &mut self.entities[j];
+        e.resume.get_or_insert(e.order);
+        e.order = Order::Attack(a);
+        e.target = Some(a);
     }
 
     fn hurt_by(&mut self, j: usize, amount: f32, by_stank: bool) {
@@ -2482,6 +2520,7 @@ impl World {
             };
             self.entities[i].order = order;
             self.entities[i].target = None;
+            self.entities[i].resume = None;
         }
         if !units.is_empty() {
             log::info!("command {cmd:?} to {} units", units.len());
@@ -2622,6 +2661,57 @@ mod rules {
             w.step(1.0 / 30.0);
         }
         assert!(!w.entities[u].alive || w.entities[foe].hp < hp, "the tower should have taken fire");
+    }
+
+    #[test]
+    fn a_unit_at_a_building_turns_on_whoever_shoots_it() {
+        let mut w = World::from_level(&Level::parse(LEVELS[0].data).unwrap());
+        w.ai_timer = [f32::MAX; 5];
+        let garage = w.entities.iter().position(|e| e.class == Class::Garage && e.team == Team::Enemy).unwrap();
+        w.order(Team::Player, "peon_tank");
+        w.order(Team::Player, "engineer");
+        for _ in 0..30 * 30 {
+            if w.entities.iter().any(|e| e.kind == "engineer" && e.team == Team::Player) {
+                break;
+            }
+            w.step(1.0 / 30.0);
+        }
+        let ours = |w: &World, kind: &str| w.entities.iter().rposition(|e| e.kind == kind && e.team == Team::Player).unwrap();
+        let (u, eng) = (ours(&w, "peon_tank"), ours(&w, "engineer"));
+        w.command(&[u, eng], Command::Attack(garage));
+        let foe = w.entities.iter().position(|e| e.class == Class::Vehicle && e.team == Team::Enemy && e.alive).unwrap_or_else(|| {
+            w.order(Team::Enemy, "peon_tank");
+            for _ in 0..30 * 30 {
+                w.step(1.0 / 30.0);
+            }
+            w.entities.iter().rposition(|e| e.kind == "peon_tank" && e.team == Team::Enemy).unwrap()
+        });
+        // the enemy tank's bullets hit both of ours
+        w.damage_from("chain_gun", w.entities[u].x, w.entities[u].y, Some(u), Team::Enemy, false, Some(foe));
+        w.damage_from("chain_gun", w.entities[eng].x, w.entities[eng].y, Some(eng), Team::Enemy, false, Some(foe));
+        assert_eq!(w.entities[u].order, Order::Attack(foe), "the tank turns on its attacker");
+        // an engineer goes for anything (SPECIALTARGETS): it keeps at its work
+        assert_eq!(w.entities[eng].order, Order::Attack(garage));
+        // shot again while already after the attacker: nothing changes
+        w.damage_from("chain_gun", w.entities[u].x, w.entities[u].y, Some(u), Team::Enemy, false, Some(foe));
+        assert_eq!(w.entities[u].resume, Some(Order::Attack(garage)));
+        // with the attacker gone it goes back to the garage (every enemy
+        // vehicle taken away, so no other shot turns it again meanwhile;
+        // this level is won once the enemy has no units, so not here)
+        w.rules.win.clear();
+        for e in w.entities.iter_mut().filter(|e| e.team == Team::Enemy && matches!(e.class, Class::Vehicle | Class::EnemyTank)) {
+            e.alive = false;
+        }
+        w.step(1.0 / 30.0);
+        assert_eq!(w.entities[u].order, Order::Attack(garage), "after {}", w.entities[match w.entities[u].order { Order::Attack(t) => t, _ => u }].kind);
+        assert_eq!(w.entities[u].resume, None);
+        // a unit after something dangerous does not turn
+        let tower = w.entities.iter().position(|e| e.class == Class::Tower && e.team == Team::Enemy).unwrap();
+        w.command(&[u], Command::Attack(tower));
+        let other = w.entities.iter().rposition(|e| e.class == Class::Tower && e.team == Team::Enemy && e.alive && e.kind != "base_launcher").unwrap();
+        assert_ne!(other, tower);
+        w.damage_from("chain_gun", w.entities[u].x, w.entities[u].y, Some(u), Team::Enemy, false, Some(other));
+        assert_eq!(w.entities[u].order, Order::Attack(tower));
     }
 
     #[test]
