@@ -98,6 +98,10 @@ pub struct ObjectRec {
     /// For `path_object`s: a gap a bridger can span (the original's
     /// `bridgeable_spot`, a Lisp variable; `.cmap` only).
     pub bridge: bool,
+    /// For a `takeover_pad`: the objects (by index) that go over to whoever
+    /// takes it (the original's `takeover_objects`, a Lisp variable;
+    /// `.cmap` only).
+    pub takeover: Vec<usize>,
 }
 
 /// The original passes 17 as the length of "GOLG_SECTION_ID=32", so the
@@ -183,7 +187,7 @@ impl<'a> Reader<'a> {
 /// need decoding. Path objects follow with their own versioned block of links.
 fn read_object(data: &[u8], offset: Option<usize>, types: &[String]) -> Result<ObjectRec, String> {
     let Some(offset) = offset else {
-        return Ok(ObjectRec { kind: String::new(), x: 0.0, y: 0.0, z: 0.0, theta: 0.0, health: 0, player: 4, links_a: vec![], links_e: vec![], links_r: vec![], links_w: vec![], bridge: false });
+        return Ok(ObjectRec { kind: String::new(), x: 0.0, y: 0.0, z: 0.0, theta: 0.0, health: 0, player: 4, links_a: vec![], links_e: vec![], links_r: vec![], links_w: vec![], bridge: false, takeover: vec![] });
     };
     let mut r = Reader::at(data, offset);
     let type_id = r.u16()? as usize;
@@ -223,7 +227,7 @@ fn read_object(data: &[u8], offset: Option<usize>, types: &[String]) -> Result<O
             }
         }
     }
-    Ok(ObjectRec { kind, x, y, z, theta, health, player, links_a, links_e, links_r: vec![], links_w: vec![], bridge: false })
+    Ok(ObjectRec { kind, x, y, z, theta, health, player, links_a, links_e, links_r: vec![], links_w: vec![], bridge: false, takeover: vec![] })
 }
 
 impl Level {

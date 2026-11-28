@@ -4,7 +4,9 @@ put down stays: the terraces, the palms and oil wells, our HQ in the
 north-east and the European one in the south-east, our two launcher
 towers and takeover pad in the west, the neutral pad in the south, the
 enemy supertank (moved to its own HQ). Added: factories, banks and turrets, the roads through
-the streets, and our airbase with the first helicopters.
+the streets, and our airbase with the first helicopters. The neutral pad
+now stands for the two European guns on the southern approach: whoever
+takes it takes them.
 
 usage: python3 tools/gen_cairo.py maps/cairo.cmap
 (reads the level through `calvary --export egypt2`, built if need be)"""
@@ -52,6 +54,11 @@ for n, x, y in [("ours", 64.5, 22.5), ("e1", 63.5, 29.5), ("e2", 63.5, 50.5), ("
 roads.ours("ours", "e1", "e2", "e3", "e4", "theirs", "eu")
 roads.ours("ours", "w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "theirs")
 lines = add + roads.lines(len(objects) + len(add))
+# the neutral pad in the south stands for the two guns on the southern
+# approach: whoever takes it takes them (the original's takeover_objects)
+guns = [len(objects) + k for k, line in enumerate(add) if line.startswith(("turret 2 60.5 64.5", "tower_electric 2 45.5 74.5"))]
+assert len(guns) == 2
+objects = [(f"{o} T:{guns[0]},{guns[1]}" if o.startswith("takeover_pad 0 ") else o) for o in objects]
 
 q = lambda v: "[" + ", ".join(f'"{c}"' for c in v) + "]"
 head = [

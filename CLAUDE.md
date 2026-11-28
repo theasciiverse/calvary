@@ -225,8 +225,12 @@ of posts that fills clockwise (a dotted ring on the map) and as `HOLD
 takeover_pad 1`. Takeover pads (`takeover_pad`, after
 `objs/takeover_pad.cpp`) cannot be shot; an engineer takes one, and it
 puts up a turret for its new side, and nobody can take it while that
-turret stands. (The original also handed the pad's linked buildings,
-`takeover_objects`, to the new side; our maps have no such links yet.)
+turret stands. Whatever is tied to the pad (the original's
+`takeover_objects`; `T:i,j` on the pad's line, naming object lines; K in
+the editor) goes over to the new side with it, before its turret goes
+up (done 2026-11-28). Cairo's neutral pad in the south carries the two
+European guns on that approach; it is off the roads, so it is the
+player's to send an engineer to.
 `reach P KIND X Y R N` holds when N of P's KIND stand within R of a point,
 and `lost P KIND N` once N of them have been destroyed: a convoy is
 `win = ["reach 1 car 100.5 46.5 5 4"]`, `lose = ["lost 1 car 3"]`. Supply
@@ -340,7 +344,8 @@ or even Ctrl+C comes back to the editor, unsaved work kept), U undo, Tab map vie
 quit (twice when unsaved). R turns the object under the cursor an
 eighth of a turn clockwise (Shift+R back), or on open ground sets the
 heading the place tool puts things down at, shown in the status line as
-a compass point (walls, the castle, warships, temples, bones, reindeer
+a compass point; K on a takeover pad, then K on each object, ties them
+to it (K on the pad again ends) (walls, the castle, warships, temples, bones, reindeer
 and a cornice's avalanche all follow it). Open idea: a tile-transition
 helper for coastlines.
 
@@ -868,7 +873,8 @@ results are without the supertank, then with the stand-in:
   from beside our launchers, which killed it at once, to its own HQ),
   with factories, banks, turrets, roads through the streets and our
   airbase: the first helicopters. Win: their HQ. A stalemate; won at
-  about 9.
+  about 11. The neutral pad in the south carries the two European guns
+  on the southern approach (an engineer on it turns them).
 - 13, **Giza** (`gen_giza.py`): three pyramids in the terrain (too steep
   to climb) and the Sphinx, in the original's Sphinx limestone; the
   Europeans dig by the great pyramid, and the Watchers' Order comes up

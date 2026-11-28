@@ -300,6 +300,8 @@ pub struct Entity {
     /// The order to go back to after turning on whoever shot us while we
     /// were busy with something harmless.
     pub resume: Option<Order>,
+    /// A takeover pad: what goes over to whoever takes it.
+    pub takeover: Vec<usize>,
     /// A Nephilim still lying under the ground, not yet woken.
     pub asleep: bool,
     /// Going round a road closed by open water: back to this junction,
@@ -334,6 +336,7 @@ impl Entity {
             carrier: None,
             bombing: 0.0,
             resume: None,
+            takeover: Vec::new(),
             asleep: false,
             detour: None,
         }
@@ -655,7 +658,9 @@ impl World {
 
         let mut entities = Vec::new();
         let mut player_tank = None;
-        for o in &level.objects {
+        // which entity each object line became, for the takeover lists
+        let mut entity_of = vec![None; level.objects.len()];
+        for (oi, o) in level.objects.iter().enumerate() {
             let team = Team::from_player(o.player);
             let class = match o.kind.as_str() {
                 // `convoy` is the original's unit-grouping object (its table row
@@ -697,6 +702,7 @@ impl World {
                 "battleship" => balance::unit("gunport").map_or(500.0, |s| s.health as f32),
                 k => balance::unit(k).map_or(100.0, |s| s.health as f32),
             };
+            entity_of[oi] = Some(entities.len());
             entities.push(Entity {
                 kind: o.kind.clone(),
                 class,
@@ -725,9 +731,15 @@ impl World {
                 carrier: None,
                 bombing: 0.0,
                 resume: None,
+                takeover: Vec::new(),
                 asleep: o.kind == "nephilim",
                 detour: None,
             });
+        }
+        for (oi, o) in level.objects.iter().enumerate() {
+            if let Some(e) = entity_of[oi] {
+                entities[e].takeover = o.takeover.iter().filter_map(|&t| entity_of.get(t).copied().flatten()).collect();
+            }
         }
         let mut w = World {
             entities,
@@ -1375,6 +1387,7 @@ impl World {
                 carrier: None,
                 bombing: 0.0,
                 resume: None,
+                takeover: Vec::new(),
                 asleep: false,
                 detour: None,
             });
@@ -1798,7 +1811,20 @@ impl World {
         self.entities[s].target = None;
         self.entities[i].alive = false;
         if class == Class::Pad {
-            // the pad's turret, for its new side (`objs/takeover_pad.cpp`)
+            // what the pad stands for goes over with it, then its turret
+            // goes up for the new side (`objs/takeover_pad.cpp`)
+            let mut handed = 0;
+            for t in self.entities[s].takeover.clone() {
+                let e = &mut self.entities[t];
+                if e.alive && e.team != me.team {
+                    (e.team, e.target, e.order, e.held) = (me.team, None, Order::Hold, false);
+                    handed += 1;
+                }
+            }
+            if handed > 0 {
+                let whose = if me.team == Team::Player { "ours" } else { "theirs" };
+                self.say(format!("{handed} more went over with the pad: {whose} now"));
+            }
             let (x, y) = (self.entities[s].x, self.entities[s].y);
             let hp = balance::unit("turret").map_or(200.0, |u| u.health as f32);
             let mut t = Entity::shown("turret", Class::Tower, me.team, hp);
@@ -3208,6 +3234,32 @@ mod rules {
         w.step(1.0 / 30.0);
         assert_eq!(w.entities[pad].team, Team::Enemy);
         assert_eq!(w.entities[w.pad_turret(pad).unwrap()].team, Team::Enemy);
+    }
+
+    #[test]
+    fn a_pad_hands_over_what_is_tied_to_it() {
+        let tiles = format!("{}\n", "g".repeat(30)).repeat(30);
+        let heights = format!("{}\n", "05".repeat(31)).repeat(31);
+        let q = "'''";
+        // line 2 is a path node, which becomes no entity: the links name
+        // object lines, and must still find the turret and the tower
+        let objects = "mainbasepad 1 5 25 0 4000\nmainbasepad 2 25 5 0 4000\npath_object 1 5 20 0 100\ntakeover_pad 0 15 15 0 100 T:4,5\nturret 2 18 12 0 200\ntower_electric 2 12 18 0 600\nturret 2 20 20 0 200\n";
+        let text = format!("name = 'pads'\nwidth = 30\nheight = 30\nlegend = {q}\ng 0 grassfull\n{q}\ntiles = {q}\n{tiles}{q}\nheights = {q}\n{heights}{q}\nobjects = {q}\n{objects}{q}\n");
+        let level = crate::cmap::parse(&text).unwrap().0;
+        assert_eq!(level.objects[3].takeover, vec![4, 5]);
+        let out = crate::cmap::export(&level, "pads", None, crate::terrain::tile_name_for).unwrap();
+        assert!(out.contains("takeover_pad 0 15 15 0 100 T:4,5"), "{out}");
+        let mut w = World::from_level(&level);
+        w.ai_timer = [f32::MAX; 5];
+        let at = |w: &World, kind: &str, x: f32| w.entities.iter().position(|e| e.kind == kind && e.x == x).unwrap();
+        let (gun, tower, other) = (at(&w, "turret", 18.0), at(&w, "tower_electric", 12.0), at(&w, "turret", 20.0));
+        let mut e = Entity::shown("engineer", Class::Vehicle, Team::Player, 30.0);
+        (e.x, e.y, e.order) = (15.0, 16.0, Order::Hold);
+        w.entities.push(e);
+        w.step(1.0 / 30.0);
+        assert_eq!(w.entities[at(&w, "takeover_pad", 15.0)].team, Team::Player);
+        assert_eq!((w.entities[gun].team, w.entities[tower].team), (Team::Player, Team::Player), "the tied guns go over");
+        assert_eq!(w.entities[other].team, Team::Enemy, "an untied one stays");
     }
 
     #[test]

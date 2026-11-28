@@ -32,7 +32,8 @@
 //! # kind player x y theta health [A:i,j] [E:k] [R:l] [bridge]
 //! # (A, E, R and W: the links players 1, 2, 5 and 6 follow; 5 and 6 are a
 //! # second and a third hostile army, every army at war with every other)
-//! # (`bridge` marks a path node as a gap a bridger can span)
+//! # (`bridge` marks a path node as a gap a bridger can span; T:i,j on a
+//! # takeover pad lists the objects that go over to whoever takes it)
 //! objects = '''
 //! mainbasepad 1 7.5 107.5 0 4000
 //! path_object 1 9.9 104.6 0 100 A:577
@@ -125,6 +126,9 @@ pub fn export(level: &Level, name: &str, music: Option<&str>, name_of: impl Fn(&
         if !o.links_w.is_empty() {
             write!(objects, " W:{}", list(&o.links_w)).unwrap();
         }
+        if !o.takeover.is_empty() {
+            write!(objects, " T:{}", list(&o.takeover)).unwrap();
+        }
         if o.bridge {
             objects.push_str(" bridge");
         }
@@ -195,7 +199,7 @@ pub fn parse(text: &str) -> Result<(Level, String, Option<String>), String> {
         let player: u8 = field("player")?.parse().map_err(|_| format!("objects line {n}: bad player"))?;
         let mut num = |what: &str| -> Result<f32, String> { field(what)?.parse().map_err(|_| format!("objects line {n}: bad {what}")) };
         let (x, y, theta, health) = (num("x")?, num("y")?, num("theta")?, num("health")?);
-        let mut o = ObjectRec { kind: if kind == "-" { String::new() } else { kind.to_string() }, x, y, z: 0.0, theta, health: health as i16, player, links_a: vec![], links_e: vec![], links_r: vec![], links_w: vec![], bridge: false };
+        let mut o = ObjectRec { kind: if kind == "-" { String::new() } else { kind.to_string() }, x, y, z: 0.0, theta, health: health as i16, player, links_a: vec![], links_e: vec![], links_r: vec![], links_w: vec![], bridge: false, takeover: vec![] };
         for extra in p {
             if extra == "bridge" {
                 o.bridge = true;
@@ -208,13 +212,14 @@ pub fn parse(text: &str) -> Result<(Level, String, Option<String>), String> {
                 "E" => o.links_e = ids,
                 "R" => o.links_r = ids,
                 "W" => o.links_w = ids,
-                _ => return Err(format!("objects line {n}: link team must be A, E, R or W")),
+                "T" => o.takeover = ids,
+                _ => return Err(format!("objects line {n}: link team must be A, E, R or W (or T, what a takeover pad hands over)")),
             }
         }
         objects.push(o);
     }
     let count = objects.len();
-    if let Some(bad) = objects.iter().flat_map(|o| o.links_a.iter().chain(&o.links_e).chain(&o.links_r).chain(&o.links_w)).find(|&&i| i >= count) {
+    if let Some(bad) = objects.iter().flat_map(|o| o.links_a.iter().chain(&o.links_e).chain(&o.links_r).chain(&o.links_w).chain(&o.takeover)).find(|&&i| i >= count) {
         return Err(format!("objects: link to line {bad}, but there are {count} lines"));
     }
 

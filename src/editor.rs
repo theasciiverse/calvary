@@ -8,7 +8,8 @@
 //! `[` `]` brush size, `,` `.` previous/next tile or object kind, T tile set,
 //! F tile flags (water/blocking), P owner, R turns the object under the
 //! cursor an eighth of a turn (Shift+R back; on open ground, the heading
-//! the place tool uses), Enter ends a path chain, B marks
+//! the place tool uses), K ties objects to a takeover pad (K on the pad,
+//! then K on each; they go over to whoever takes it), Enter ends a path chain, B marks
 //! the path node under the cursor as a bridge spot, L whose roads the path
 //! tool draws (ours and the enemy's back along them, the rival's, the
 //! enemy's own), I the map's rules (win, lose, build, money, music, night; Tab
@@ -159,6 +160,8 @@ pub struct Editor {
     object_pick: usize,
     /// Heading the place tool gives what it puts down (R turns it).
     facing: f32,
+    /// The takeover pad K is linking objects to, if any.
+    linking: Option<usize>,
     owner: usize,
     /// Last path node of the chain being drawn.
     chain: Option<usize>,
@@ -208,6 +211,7 @@ impl Editor {
             flags: 0,
             object_pick: 0,
             facing: 0.0,
+            linking: None,
             owner: 0,
             chain: None,
             flatten_to: None,
@@ -284,6 +288,50 @@ impl Editor {
             }
         }
         v
+    }
+
+    /// K: tie objects to a takeover pad, so they go over to whoever takes
+    /// it (the original's `takeover_objects`). K on a pad starts (or ends)
+    /// linking it; K on anything else then adds it or takes it off.
+    fn link(&mut self) {
+        let c = self.cursor;
+        let under = self
+            .level
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.kind != "path_object")
+            .map(|(i, o)| (i, (o.x - c.0).hypot(o.y - c.1)))
+            .filter(|&(_, d)| d < 1.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i);
+        match (under, self.linking) {
+            (Some(i), Some(p)) if i == p => {
+                self.linking = None;
+                self.message = format!("pad done: {} go over with it", self.level.objects[p].takeover.len());
+            }
+            (Some(i), _) if self.level.objects[i].kind == "takeover_pad" => {
+                self.linking = Some(i);
+                self.message = format!("linking this pad ({} so far): K on what goes over with it, K here again when done", self.level.objects[i].takeover.len());
+            }
+            (Some(i), Some(p)) => {
+                self.snapshot();
+                let kind = self.level.objects[i].kind.clone();
+                let list = &mut self.level.objects[p].takeover;
+                let added = if let Some(k) = list.iter().position(|&t| t == i) {
+                    list.remove(k);
+                    false
+                } else {
+                    list.push(i);
+                    true
+                };
+                let n = list.len();
+                self.message = format!("{kind} {} the pad ({n} go over with it)", if added { "tied to" } else { "untied from" });
+                self.dirty = true;
+                self.rebuild = true;
+            }
+            _ => self.message = "K: put the cursor on a takeover pad to tie things to it".into(),
+        }
     }
 
     /// R: turn the object under the cursor an eighth of a turn clockwise
@@ -409,6 +457,7 @@ impl Editor {
                     links_r: vec![],
                     links_w: vec![],
                     bridge: false,
+                    takeover: vec![],
                 });
                 self.message = format!("placed {kind} ({})", OWNERS.iter().find(|o| o.0 == player).map_or("scenery", |o| o.1));
             }
@@ -435,6 +484,7 @@ impl Editor {
                             links_r: vec![],
                             links_w: vec![],
                             bridge: false,
+                            takeover: vec![],
                         });
                         self.level.objects.len() - 1
                     }
@@ -476,6 +526,7 @@ impl Editor {
                 if let Some(i) = hit {
                     let kind = self.level.objects[i].kind.clone();
                     remove_object(&mut self.level, i);
+                    self.linking = None;
                     if self.chain == Some(i) {
                         self.chain = None;
                     }
@@ -703,7 +754,7 @@ impl Editor {
 fn remove_object(level: &mut Level, i: usize) {
     level.objects.remove(i);
     for o in &mut level.objects {
-        for links in [&mut o.links_a, &mut o.links_e, &mut o.links_r, &mut o.links_w] {
+        for links in [&mut o.links_a, &mut o.links_e, &mut o.links_r, &mut o.links_w, &mut o.takeover] {
             links.retain(|&l| l != i);
             for l in links.iter_mut() {
                 if *l > i {
@@ -819,6 +870,7 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                             None => ed.message = "B marks a path node as a bridge spot: put the cursor on one".into(),
                         }
                     }
+                    KeyCode::Char('k') => ed.link(),
                     KeyCode::Char('r') | KeyCode::Char('R') => {
                         let d = if k.code == KeyCode::Char('R') { -1.0 } else { 1.0 };
                         ed.turn(d);
@@ -911,7 +963,7 @@ mod tests {
     fn erase_renumbers_path_links() {
         let mut level = Editor::blank(10, 10, "grassfull");
         for x in 0..3 {
-            level.objects.push(ObjectRec { kind: "path_object".into(), x: x as f32, y: 1.0, z: 0.0, theta: 0.0, health: 100, player: 1, links_a: vec![], links_e: vec![], links_r: vec![], links_w: vec![], bridge: false });
+            level.objects.push(ObjectRec { kind: "path_object".into(), x: x as f32, y: 1.0, z: 0.0, theta: 0.0, health: 100, player: 1, links_a: vec![], links_e: vec![], links_r: vec![], links_w: vec![], bridge: false, takeover: vec![] });
         }
         level.objects[0].links_a = vec![1, 2];
         level.objects[2].links_e = vec![1, 0];
@@ -946,6 +998,35 @@ mod tests {
         // and undo puts it back
         ed.undo.pop().map(|l| ed.level = l);
         assert_eq!(compass(ed.level.objects.last().unwrap().theta), "east");
+    }
+
+    #[test]
+    fn k_ties_objects_to_a_pad_and_erasing_keeps_the_list_right() {
+        let mut ed = Editor::new("unused.cmap", Editor::blank(20, 12, "grassfull"), "t".into(), None);
+        let put = |ed: &mut Editor, kind: &str, x: f32| {
+            ed.level.objects.push(ObjectRec { kind: kind.into(), x, y: 5.0, z: 0.0, theta: 0.0, health: 100, player: 2, links_a: vec![], links_e: vec![], links_r: vec![], links_w: vec![], bridge: false, takeover: vec![] });
+        };
+        put(&mut ed, "turret", 2.0);
+        put(&mut ed, "takeover_pad", 6.0);
+        put(&mut ed, "tower_electric", 10.0);
+        put(&mut ed, "bank", 14.0);
+        let pad = 1;
+        ed.cursor = (6.0, 5.0);
+        ed.link();
+        assert_eq!(ed.linking, Some(pad));
+        for x in [10.0, 14.0, 2.0, 14.0] {
+            ed.cursor = (x, 5.0);
+            ed.link();
+        }
+        // the bank was tied, then untied
+        assert_eq!(ed.level.objects[pad].takeover, vec![2, 0]);
+        ed.cursor = (6.0, 5.0);
+        ed.link();
+        assert_eq!(ed.linking, None);
+        // erasing the turret (line 0) renumbers the pad's list
+        remove_object(&mut ed.level, 0);
+        assert_eq!(ed.level.objects[0].kind, "takeover_pad");
+        assert_eq!(ed.level.objects[0].takeover, vec![1]);
     }
 
     #[test]
