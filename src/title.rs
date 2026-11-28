@@ -577,10 +577,10 @@ pub(crate) fn draw_globe(buf: &mut Buffer, area: Rect, band: u16, t: f32, bright
         // stars, twinkling
         let (col, row) = (x - area.x, y - area.y);
         let s = hash(col as u32, row as u32);
-        if s % 41 == 0 && (t * 1.5 + (s % 11) as f32).sin() > -0.3 {
+        if s.is_multiple_of(41) && (t * 1.5 + (s % 11) as f32).sin() > -0.3 {
             let k = (150.0 + (s % 100) as f32) * bright;
             if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_char(if s % 3 == 0 { '+' } else { '·' }).set_fg(Color::Rgb(k as u8, k as u8, (k * 0.95) as u8)).set_bg(Color::Black);
+                cell.set_char(if s.is_multiple_of(3) { '+' } else { '·' }).set_fg(Color::Rgb(k as u8, k as u8, (k * 0.95) as u8)).set_bg(Color::Black);
             }
         }
     });

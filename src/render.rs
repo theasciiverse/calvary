@@ -156,7 +156,7 @@ fn draw_terrain(c: &mut DotCanvas, t: &Terrain, time: f32, contour: f32) {
             let b = band(x, y);
             if b != band(x + c.dot_w, y) || b != band(x, y + c.dot_h) {
                 c.plot(x, y, scale(cell.color, 0.55), 1);
-            } else if cell.water && hash((x / c.dot_w).floor() as i32, (y / c.dot_h).floor() as i32, shimmer) % 23 == 0 {
+            } else if cell.water && hash((x / c.dot_w).floor() as i32, (y / c.dot_h).floor() as i32, shimmer).is_multiple_of(23) {
                 c.plot(x, y, scale(cell.color, 1.5), 1);
             }
         }

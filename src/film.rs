@@ -184,7 +184,6 @@ impl Film {
             FilmLevel::Bundled(LEVELS.iter().position(|l| l.name == name).ok_or_else(|| format!("no bundled level {name}"))?)
         } else if let Some(n) = head.strip_prefix("cmap ") {
             let n: usize = n.parse().map_err(|_| "bad cmap length")?;
-            drop(line);
             let src = rest.get(..n).ok_or("cmap cut short")?.to_string();
             rest = rest.get(n + 1..).unwrap_or("");
             FilmLevel::Cmap(src)

@@ -2627,7 +2627,7 @@ mod rules {
     fn blasts_reach_up_only_as_far_as_their_radius() {
         let mut w = World::from_level(&Level::parse(LEVELS[0].data).unwrap());
         // far from everything else, at (5, 5) and round it
-        let mut put = |w: &mut World, kind: &str, x: f32| {
+        let put = |w: &mut World, kind: &str, x: f32| {
             let mut e = Entity::shown(kind, Class::Vehicle, Team::Enemy, 10000.0);
             (e.x, e.y) = (x, 5.0);
             w.entities.push(e);

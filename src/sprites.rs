@@ -610,7 +610,7 @@ fn paint_rubble(layer: &mut PixelLayer, e: &Entity) {
     let (cx, cy, r) = (e.x, e.y, e.radius() * 0.8);
     layer.paint(cx, cy, r, |x, y| {
         let h = hash2(x, y);
-        ((x - cx).abs() <= r && (y - cy).abs() <= r && h % 3 != 0).then_some((if h % 2 == 0 { (58, 54, 50) } else { (92, 86, 78) }, false))
+        ((x - cx).abs() <= r && (y - cy).abs() <= r && !h.is_multiple_of(3)).then_some((if h.is_multiple_of(2) { (58, 54, 50) } else { (92, 86, 78) }, false))
     });
 }
 
@@ -701,7 +701,7 @@ fn paint_prop(layer: &mut PixelLayer, e: &Entity, time: f32) {
             }
             let c = if r < 0.08 {
                 (96, 70, 40)
-            } else if hash2(x * 2.0, y * 2.0) % 3 == 0 {
+            } else if hash2(x * 2.0, y * 2.0).is_multiple_of(3) {
                 (78, 150, 70)
             } else {
                 (40, 104, 48)
@@ -746,7 +746,7 @@ fn paint_prop(layer: &mut PixelLayer, e: &Entity, time: f32) {
         if l.abs() > hl || w.abs() > hw {
             return None;
         }
-        if ruined && hash2(x, y) % 3 == 0 {
+        if ruined && hash2(x, y).is_multiple_of(3) {
             return None;
         }
         // roof ridge / deck line

@@ -219,7 +219,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     let project = |x: f32, y: f32, zw: f32| -> Option<(f32, f32, f32)> {
         let (dx, dy) = (x - cx, y - cy);
         let fwd = dx * hx + dy * hy;
-        if fwd < 0.5 || fwd > FAR {
+        if !(0.5..=FAR).contains(&fwd) {
             return None;
         }
         let side = dx * right.0 + dy * right.1;
