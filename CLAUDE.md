@@ -337,8 +337,12 @@ I the map's rules in a prompt (win, lose, build, money, music, night; Tab steps
 through them, Enter sets one, a mistake is shown and nothing changes),
 F5 test-play the map as it stands (F6: the supertank at the cursor; Esc
 or even Ctrl+C comes back to the editor, unsaved work kept), U undo, Tab map view, +/- zoom, F2 save, Esc
-quit (twice when unsaved). Open ideas:
-object rotation, a tile-transition helper for coastlines.
+quit (twice when unsaved). R turns the object under the cursor an
+eighth of a turn clockwise (Shift+R back), or on open ground sets the
+heading the place tool puts things down at, shown in the status line as
+a compass point (walls, the castle, warships, temples, bones, reindeer
+and a cornice's avalanche all follow it). Open idea: a tile-transition
+helper for coastlines.
 
 ## Rendering
 

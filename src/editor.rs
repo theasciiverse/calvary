@@ -6,7 +6,9 @@
 //! place objects; draw paths; erase objects. Arrows/WASD or the mouse move
 //! the cursor, Space or the left button applies (hold to keep applying),
 //! `[` `]` brush size, `,` `.` previous/next tile or object kind, T tile set,
-//! F tile flags (water/blocking), P owner, Enter ends a path chain, B marks
+//! F tile flags (water/blocking), P owner, R turns the object under the
+//! cursor an eighth of a turn (Shift+R back; on open ground, the heading
+//! the place tool uses), Enter ends a path chain, B marks
 //! the path node under the cursor as a bridge spot, L whose roads the path
 //! tool draws (ours and the enemy's back along them, the rival's, the
 //! enemy's own), I the map's rules (win, lose, build, money, music, night; Tab
@@ -155,6 +157,8 @@ pub struct Editor {
     tile_pick: usize,
     flags: usize,
     object_pick: usize,
+    /// Heading the place tool gives what it puts down (R turns it).
+    facing: f32,
     owner: usize,
     /// Last path node of the chain being drawn.
     chain: Option<usize>,
@@ -203,6 +207,7 @@ impl Editor {
             tile_pick: 0,
             flags: 0,
             object_pick: 0,
+            facing: 0.0,
             owner: 0,
             chain: None,
             flatten_to: None,
@@ -279,6 +284,39 @@ impl Editor {
             }
         }
         v
+    }
+
+    /// R: turn the object under the cursor an eighth of a turn clockwise
+    /// (Shift+R back), or with none there, the heading the place tool
+    /// puts things down at.
+    fn turn(&mut self, d: f32) {
+        let step = std::f32::consts::FRAC_PI_4 * d;
+        let c = self.cursor;
+        let under = self
+            .level
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.kind != "path_object")
+            .map(|(i, o)| (i, (o.x - c.0).hypot(o.y - c.1)))
+            .filter(|&(_, d)| d < 1.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i);
+        match under {
+            Some(i) => {
+                self.snapshot();
+                let o = &mut self.level.objects[i];
+                o.theta = snap_heading(o.theta + step);
+                self.facing = o.theta;
+                self.message = format!("{} turned to face {}", o.kind, compass(o.theta));
+                self.dirty = true;
+                self.rebuild = true;
+            }
+            None => {
+                self.facing = snap_heading(self.facing + step);
+                self.message = format!("placing things facing {}", compass(self.facing));
+            }
+        }
     }
 
     fn apply(&mut self) {
@@ -363,7 +401,7 @@ impl Editor {
                     x: self.cursor.0,
                     y: self.cursor.1,
                     z: 0.0,
-                    theta: 0.0,
+                    theta: self.facing,
                     health: default_health(kind),
                     player,
                     links_a: vec![],
@@ -500,7 +538,7 @@ impl Editor {
                 self.palette().len(),
                 FLAG_SETS[self.flags].1
             ),
-            Tool::Place => format!("object {}  owner {}", OBJECT_KINDS[self.object_pick], OWNERS[self.owner].1),
+            Tool::Place => format!("object {}  facing {} (R)  owner {}", OBJECT_KINDS[self.object_pick], compass(self.facing), OWNERS[self.owner].1),
             Tool::Path => format!("path chain {}  roads {} (L)", if self.chain.is_some() { "open" } else { "-" }, ROADS[self.road].1),
             _ => String::new(),
         };
@@ -781,6 +819,10 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                             None => ed.message = "B marks a path node as a bridge spot: put the cursor on one".into(),
                         }
                     }
+                    KeyCode::Char('r') | KeyCode::Char('R') => {
+                        let d = if k.code == KeyCode::Char('R') { -1.0 } else { 1.0 };
+                        ed.turn(d);
+                    }
                     KeyCode::Char('u') => match ed.undo.pop() {
                         Some(l) => {
                             ed.level = l;
@@ -879,6 +921,34 @@ mod tests {
     }
 
     #[test]
+    fn r_turns_what_is_under_the_cursor_or_what_comes_next() {
+        let mut ed = Editor::new("unused.cmap", Editor::blank(20, 12, "grassfull"), "t".into(), None);
+        ed.tool = Tool::Place;
+        ed.object_pick = OBJECT_KINDS.iter().position(|&k| k == "brickwall").unwrap();
+        // on open ground R sets the heading the next thing is put down at
+        ed.cursor = (5.0, 5.0);
+        ed.turn(1.0);
+        ed.turn(1.0);
+        ed.apply();
+        let o = ed.level.objects.last().unwrap();
+        assert!((o.theta - std::f32::consts::FRAC_PI_2).abs() < 1e-5, "{}", o.theta);
+        assert_eq!(compass(o.theta), "south");
+        // on an object R turns it, and Shift+R turns it back past east
+        ed.facing = 0.0;
+        ed.cursor = (5.3, 5.2);
+        ed.turn(1.0);
+        assert_eq!(compass(ed.level.objects.last().unwrap().theta), "south-west");
+        for _ in 0..4 {
+            ed.turn(-1.0);
+        }
+        assert_eq!(compass(ed.level.objects.last().unwrap().theta), "north-east");
+        assert!(ed.dirty);
+        // and undo puts it back
+        ed.undo.pop().map(|l| ed.level = l);
+        assert_eq!(compass(ed.level.objects.last().unwrap().theta), "east");
+    }
+
+    #[test]
     fn a_painted_and_saved_map_loads_back() {
         let mut ed = Editor::new("unused.cmap", Editor::blank(20, 12, "grassfull"), "t".into(), None);
         ed.tool = Tool::Raise;
@@ -936,4 +1006,17 @@ mod tests {
         assert_eq!(music.as_deref(), Some("Greece.mp3"));
         assert_eq!(back.objects[0].links_r, vec![1]);
     }
+}
+
+/// A heading to the nearest eighth of a turn, in 0..2pi.
+fn snap_heading(t: f32) -> f32 {
+    let step = std::f32::consts::FRAC_PI_4;
+    ((t / step).round() * step).rem_euclid(std::f32::consts::TAU)
+}
+
+/// The compass point a heading faces: 0 is east, and +y runs south on the
+/// map as drawn, so a quarter turn clockwise is south.
+fn compass(t: f32) -> &'static str {
+    let k = (t.rem_euclid(std::f32::consts::TAU) / std::f32::consts::FRAC_PI_4).round() as usize % 8;
+    ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][k]
 }
