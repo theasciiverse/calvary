@@ -1076,21 +1076,6 @@ and a walker could ignore the slope limit that stops wheeled units, so it
 climbs where tanks cannot. Hovering craft reuse the aircraft path: a
 sprite with a ground shadow, flying low along routes.
 
-## Dave Taylor and Jonathan Clark
-
-Their public domain release was a generous act. Worth finding them and
-telling them what Asciiverse is doing with their game. Not for permission
-(none is needed), because it is the right thing and they would probably be
-delighted. The source headers name Jonathan Clark at
-golgotha_source@usa.net (1998, almost certainly dead). Dave Taylor has been
-findable over the years in Linux gaming and id Software alumni circles.
-Patrick Grawehr (the Golgotha Forever revival) deserves the same note.
-Looking up their contact details is off the list (David, 2026-11-28).
-
-(Cross-reference: this contact is also tracked in the Asciiverse outreach
-CLAUDE.md as a courtesy notification. Update that entry to the Calvary name
-if not already done.)
-
 ## Status
 
 **Not at launch (David, 2026-10-27):** Calvary is held back from the
