@@ -154,7 +154,7 @@ struct Stand<'a> {
     heading: f32,
     turret: f32,
     lift: f32,
-    /// It drives, so it tilts with the ground.
+    /// It drives, or lies about, so it tilts with the ground.
     rolls: bool,
     /// A money plane with a crate.
     loaded: bool,
@@ -264,7 +264,11 @@ fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
 /// Draw a Nephilim, on its feet or climbing out of the ground.
 fn draw_giant(f: &mut Frame, g: &Game, v: &View, e: &crate::world::Entity, pal: &sprites::Palette) {
     let ground = g.terrain.height(e.x, e.y) * RELIEF;
-    let place = Place::new([e.x, e.y, ground], e.heading, (0.0, 0.0), 1.0);
+    // a dead one lies as the ground does
+    let flat = e.pose.down.min(1.0);
+    let slope = if flat > 0.0 { lie(g, e.x + e.heading.cos(), e.y + e.heading.sin(), 1.2) } else { (0.0, 0.0) };
+    let slope = (slope.0 * flat, slope.1 * flat);
+    let place = Place::new([e.x, e.y, ground], e.heading, slope, 1.0);
     let z = v.from_eye(place.at)[2];
     if (-2.0..FAR).contains(&z) {
         put(f, g, v, &models::giant(place, e.pose, e.odometer, e.cooldown), ground, z, pal, e.flash > 0.0);
@@ -531,6 +535,12 @@ fn scene(g: &Game, v: &View) -> Frame {
         if e.class == Class::PlayerTank || !g.world.seen(e) {
             continue;
         }
+        if !e.alive && e.kind == "nephilim" {
+            if e.pose.down < 2.0 {
+                draw_giant(&mut f, g, v, e, &palette(e.team));
+            }
+            continue;
+        }
         // nothing standing between the camera and the tank: it would hide it
         let (dx, dy) = (e.x - cx, e.y - cy);
         if !v.first && dx * hx + dy * hy < BACK - 0.6 && (dx * right.0 + dy * right.1).abs() < 1.6 + e.radius() {
@@ -562,13 +572,11 @@ fn scene(g: &Game, v: &View) -> Frame {
             Class::Relic => (0.3, 0.35, if e.carrier.is_some() { 0.7 } else { 0.0 }, sprites::RELIC_GOLD, sprites::RELIC_GLOW),
             Class::Vehicle if flies(k) => (0.5, 0.3, 3.0, pal.body, pal.front),
             Class::Vehicle | Class::EnemyTank => (e.radius() * 0.9, 0.55, 0.0, pal.body, pal.turret),
-            Class::Prop if k == "giant_skull" => (0.9, 0.8, 0.0, (196, 186, 162), sprites::BONE),
             Class::Prop if k == "jerustemple1" => (0.5, 1.0, 0.0, (176, 154, 116), (198, 176, 136)),
             Class::Prop if k == "templebigfull3x4" => (1.8, 0.45, 0.0, (176, 160, 128), (212, 200, 172)),
             Class::Prop if k == "rubble" => (1.6, 0.6, 0.0, (120, 104, 86), (150, 132, 108)),
             Class::Prop if k.starts_with("jeruswall") => (1.0, 1.5, 0.0, (170, 146, 108), (196, 172, 130)),
             Class::Prop if k == "reindeer" => (0.22, 0.4, 0.0, (112, 84, 58), (150, 120, 90)),
-            Class::Prop if k.starts_with("giant_") => (0.12, 1.9, 0.0, (196, 186, 162), sprites::BONE),
             Class::Prop if k == "francecastle" => (1.45, 1.6, 0.0, (226, 222, 208), (92, 102, 120)),
             Class::Prop if k == "cathedral" => (3.5, 2.6, 0.0, (190, 182, 162), (104, 146, 126)),
             Class::Prop if k == "cornice" => (1.6, 0.5, 0.8, (196, 208, 222), (246, 249, 252)),
@@ -588,7 +596,7 @@ fn scene(g: &Game, v: &View) -> Frame {
         let (half, tall) = model.map_or((half, tall), |m| (m.half().0.min(1.5), m.tall()));
         let (front, top) = if e.flash > 0.0 { (shade(front, 1.6), shade(top, 1.6)) } else { (front, top) };
         if model.is_some() {
-            draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank), loaded: e.crates > 0, pal, hit: e.flash > 0.0 });
+            draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank) || k.starts_with("giant_"), loaded: e.crates > 0, pal, hit: e.flash > 0.0 });
         } else if k == "nephilim" && alive {
             draw_giant(&mut f, g, v, e, &pal);
         } else {
@@ -876,6 +884,25 @@ mod tests {
         let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
         ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
         std::fs::write(out.join("sheet-nephilim.ppm"), ppm).unwrap();
+
+        // the fall, and the bones as they lie at Babylon
+        g.world.entities.clear();
+        for k in 0..7 {
+            let mut e = crate::world::Entity::shown("nephilim", Class::Vehicle, Team::Watchers, 1500.0);
+            (e.x, e.y, e.alive) = (if k < 6 { 39.0 + k as f32 * 4.0 } else { 57.5 }, if k < 6 { 62.0 } else { 70.0 }, false);
+            e.pose.down = [0.0, 0.25, 0.45, 0.75, 0.9, 1.0, 1.0][k];
+            e.heading = if k < 6 { 0.35 } else { -2.4 };
+            g.world.entities.push(e);
+        }
+        for (kind, x) in [("giant_skull", 4.0), ("giant_spine", -0.5), ("giant_ribs", 1.8), ("giant_ribs", 0.9), ("giant_ribs", 0.1), ("giant_ribs", -0.8), ("giant_ribs", -1.6), ("giant_rib", -5.0)] {
+            let mut e = crate::world::Entity::shown(kind, Class::Prop, Team::Scenery, 100.0);
+            (e.x, e.y) = (48.0 + x, 70.0);
+            g.world.entities.push(e);
+        }
+        let f = scene(&g, &v);
+        let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+        ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
+        std::fs::write(out.join("sheet-fallen.ppm"), ppm).unwrap();
     }
 
     /// `cargo test --release chase_frame_time -- --ignored --nocapture`:

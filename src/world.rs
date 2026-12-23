@@ -101,6 +101,8 @@ pub const STOMP_DELAY: f32 = 1.6;
 /// Seconds a Nephilim takes to climb out of the ground (to look at only: it
 /// can walk and be hit from the moment it wakes).
 const GIANT_RISES: f32 = 1.5;
+/// Seconds a dead one takes to fall.
+const GIANT_FALLS: f32 = 2.0;
 /// Reindeer (Calvary's own scenery, for Lapland) graze near where they
 /// were put and run from anything that drives or blows up this close.
 const HERD_FRIGHT: f32 = 5.0;
@@ -270,16 +272,18 @@ pub enum Command {
 }
 
 /// How a Nephilim holds itself, each from 0 to 1: out of the ground,
-/// striding, stamping. Nothing in the battle depends on it.
+/// striding, stamping; and once dead, fallen (past 1 it sinks, where the ice
+/// has gone from under it). Nothing in the battle depends on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {
     pub up: f32,
     pub stride: f32,
     pub stamp: f32,
+    pub down: f32,
 }
 
 impl Pose {
-    pub const UP: Pose = Pose { up: 1.0, stride: 0.0, stamp: 0.0 };
+    pub const UP: Pose = Pose { up: 1.0, stride: 0.0, stamp: 0.0, down: 0.0 };
 }
 
 #[derive(Clone, Debug)]
@@ -1070,6 +1074,7 @@ impl World {
     }
 
     pub fn step(&mut self, dt: f32) {
+        self.step_fallen(dt);
         if self.outcome != Outcome::Playing {
             return;
         }
@@ -2000,6 +2005,29 @@ impl World {
         true
     }
 
+    /// Dead Nephilim go down on their knees and then on their faces, and stay
+    /// there. To look at only, so it goes on when the battle is decided.
+    fn step_fallen(&mut self, dt: f32) {
+        for i in 0..self.entities.len() {
+            let e = &self.entities[i];
+            if e.alive || e.kind != "nephilim" || e.pose.down >= 2.0 {
+                continue;
+            }
+            let was = e.pose.down;
+            // its chest comes down here
+            let (x, y) = (e.x + e.heading.cos() * 1.3, e.y + e.heading.sin() * 1.3);
+            if was < 1.0 {
+                self.entities[i].pose.down = (was + dt / GIANT_FALLS).min(1.0);
+                if self.entities[i].pose.down >= 1.0 {
+                    self.blasts.push(Blast { x, y, power: 1.6, snow: true });
+                    self.sound("explosion/generic.mp3", Some((x, y)), 1.0);
+                }
+            } else if self.broken_ice(x, y) {
+                self.entities[i].pose.down = (was + dt / 3.0).min(2.0);
+            }
+        }
+    }
+
     /// A Nephilim rises, and stirs those lying near it.
     fn wake(&mut self, i: usize) {
         let mut rising = vec![i];
@@ -2521,8 +2549,10 @@ impl World {
             return;
         }
         self.entities[j].alive = false;
-        self.blasts.push(Blast { x, y, power: 1.0 + r, snow: false });
-        let boom = if matches!(class, Class::Vehicle | Class::EnemyTank | Class::Plane) { "explosion/ground_vehicle.mp3" } else { "explosion/generic.mp3" };
+        // (a giant is no machine to go up in flames)
+        let giant = kind == "nephilim";
+        self.blasts.push(Blast { x, y, power: 1.0 + r, snow: giant });
+        let boom = if !giant && matches!(class, Class::Vehicle | Class::EnemyTank | Class::Plane) { "explosion/ground_vehicle.mp3" } else { "explosion/generic.mp3" };
         self.sound(boom, Some((x, y)), 1.0);
         match (class, team) {
             (Class::Hq, Team::Enemy) => self.radio("narrative/enemy_base_destroyed_22khz.mp3"),
@@ -3036,12 +3066,30 @@ mod rules {
         for _ in 0..(20 * 30) {
             w.step(1.0 / 30.0);
             let p = w.entities[giants[0]].pose;
-            most = Pose { up: most.up.max(p.up), stride: most.stride.max(p.stride), stamp: most.stamp.max(p.stamp) };
+            most = Pose { up: most.up.max(p.up), stride: most.stride.max(p.stride), stamp: most.stamp.max(p.stamp), down: 0.0 };
         }
-        assert_eq!(most, Pose { up: 1.0, stride: 1.0, stamp: 1.0 }, "it rose, walked and stamped");
+        assert_eq!(most, Pose { up: 1.0, stride: 1.0, stamp: 1.0, down: 0.0 }, "it rose, walked and stamped");
         assert!(!w.entities[peon].alive, "stamped on");
         assert!(w.entities[giants[0]].alive, "and the giant does not drown in the ice it breaks");
         assert!(w.ice.iter().any(|&s| s < 0.0), "a giant's foot goes through the ice");
+        // killed, it falls where it stands and stays down
+        let g = giants[0];
+        w.blasts.clear();
+        w.hurt_by(g, 9999.0, false);
+        let at = (w.entities[g].x, w.entities[g].y);
+        w.step(1.0 / 30.0);
+        assert!(!w.entities[g].alive && (0.01..0.1).contains(&w.entities[g].pose.down));
+        w.ice.fill(9999.0);
+        for _ in 0..90 {
+            w.step(1.0 / 30.0);
+        }
+        assert_eq!((w.entities[g].pose.down, w.entities[g].x, w.entities[g].y), (1.0, at.0, at.1));
+        // and goes under when the ice does
+        w.ice.fill(-1.0);
+        for _ in 0..100 {
+            w.step(1.0 / 30.0);
+        }
+        assert_eq!(w.entities[g].pose.down, 2.0);
         let (x, y) = (w.entities[deer].x, w.entities[deer].y);
         assert!((x - start.0).hypot(y - start.1) > 0.5, "the reindeer ran");
     }

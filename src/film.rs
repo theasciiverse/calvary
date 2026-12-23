@@ -95,7 +95,7 @@ impl Recorder {
             let mut state = format!("{} {} {} {} {} {} {}", q(e.x), q(e.y), q(e.heading), q(e.turret), q(e.hp), e.alive as u8, q(e.flash));
             if e.kind == "nephilim" {
                 // how it holds itself
-                let _ = write!(state, " {} {} {} {} {} {}", e.asleep as u8, q(e.pose.up), q(e.pose.stride), q(e.pose.stamp), q(e.odometer), q(e.cooldown));
+                let _ = write!(state, " {} {} {} {} {} {} {}", e.asleep as u8, q(e.pose.up), q(e.pose.stride), q(e.pose.stamp), q(e.odometer), q(e.cooldown), q(e.pose.down));
             }
             if i >= self.seen.len() {
                 self.seen.push(None);
@@ -287,9 +287,9 @@ impl Film {
                 e.alive = v[5] != 0.0;
                 e.flash = v[6];
                 // (films from before 2026-12-23 have no poses)
-                if let Some(&[asleep, up, stride, stamp, odometer, cooldown]) = v.get(7..13) {
+                if let Some(&[asleep, up, stride, stamp, odometer, cooldown, down]) = v.get(7..14) {
                     e.asleep = asleep != 0.0;
-                    e.pose = Pose { up, stride, stamp };
+                    e.pose = Pose { up, stride, stamp, down };
                     (e.odometer, e.cooldown) = (odometer, cooldown);
                 }
             }

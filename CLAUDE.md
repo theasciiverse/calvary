@@ -420,7 +420,7 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   `src/models.rs`):** nearly everything in flat polygons, one colour each,
   after Another Rift's look, from the original's own `.gmod` models: units,
   aircraft, towers, bases, banks, houses, ruins, ships, Jerusalem. Still
-  billboards: bones, reindeer, relics, cornices, the keyhole,
+  billboards: reindeer, relics, cornices, the keyhole,
   rubble, wrecks and the few props with no `Kit`. `tools/models.py` bakes
   them into `data/models.txt`: a polygon keeps its texture's mean colour or
   takes the army's (body, or the lighter mark) at the texture's brightness,
@@ -448,6 +448,12 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   foot comes down as it hits; a first stamp on arriving has no wind-up, as
   the rules give none). Whichever foot is lower stands on the ground.
   The pose is for the views only: no rule reads it. Films record it.
+  Killed, one goes down on its knees and then on its face (2 s,
+  `World::step_fallen`, which also runs once the battle is decided) and
+  stays there, in the top-down view too, until the ice under it breaks.
+  The dead in the digs (`giant_bones`) have the same skull at 4.3 times
+  the size, face up and half buried, as their top-down sprites always had
+  them: greater than any that still walk.
 - **Picture modes (built, 2026-11-27, `src/picture.rs`):** every pixel
   view goes through one setting: half blocks (1x2, each pixel its own
   colour, the default), quadrants (2x2), sextants (2x3), octants (2x4,

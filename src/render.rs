@@ -222,12 +222,14 @@ fn draw_tactical(f: &mut Frame, area: Rect, g: &Game) {
         for e in &w.entities {
             let p = match e.class {
                 Class::Prop | Class::Bridge | Class::Pad => 0,
+                // a fallen giant, driven over
+                Class::Vehicle if !e.alive => 0,
                 Class::Vehicle if flies(&e.kind) => 3,
                 Class::Vehicle | Class::EnemyTank | Class::PlayerTank => 2,
                 Class::Plane | Class::Relic => 3,
                 _ => 1,
             };
-            if p == pass && (e.alive || p == 1) && w.seen(e) {
+            if p == pass && (e.alive || p == 1 || (e.kind == "nephilim" && e.pose.down < 2.0)) && w.seen(e) {
                 sprites::paint_entity(&mut layer, e, g.time);
             }
         }

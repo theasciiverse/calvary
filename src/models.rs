@@ -232,35 +232,45 @@ pub fn giant(place: Place, pose: crate::world::Pose, walked: f32, until: f32) ->
     // the foot goes up slowly and comes down in the last quarter second
     let foot = stamp * ease((1.1 - until) / 0.7) * ease(until / 0.25);
     let phase = walked * GAIT;
+    // dead: onto its knees, then over them onto its face, ever faster
+    let kneel = ease(pose.down / 0.4);
+    let fall = ((pose.down - 0.4) / 0.6).clamp(0.0, 1.0).powi(2);
+    let over = 1.5 * fall;
+    let to = |a: f32, b: f32, k: f32| a + (b - a) * k;
     // left, then right: hip and knee
     let leg = |k: usize| {
         let p = phase + k as f32 * std::f32::consts::PI;
         let (lift, plant) = if k == 1 { (foot, stamp * (1.0 - foot)) } else { (0.0, 0.0) };
         let hip = 0.4 * walk * p.sin() + 1.25 * lift + 0.3 * plant + 0.12;
         let knee = 0.75 * walk * p.cos().max(0.0) + 1.45 * lift + 0.2 * plant + 0.2;
-        (hip, knee)
+        // (the shins stay on the ground as the rest goes over)
+        (to(hip, 0.0, kneel), to(knee, std::f32::consts::FRAC_PI_2, kneel) - over)
     };
-    let reach = |(hip, knee): (f32, f32)| THIGH * hip.cos() + SHIN * (hip - knee).cos();
+    let reach = |(hip, knee): (f32, f32)| THIGH * hip.cos() + SHIN * (hip - knee - over).cos();
     // the lower foot stands on the ground
-    let hips = ANKLE + reach(leg(0)).max(reach(leg(1)));
-    let base = place.from([0.0, 0.0, hips - (1.0 - up) * GIANT]);
+    let hips = reach(leg(0)).max(reach(leg(1)));
+    let low = ANKLE + 0.14 * fall - (1.0 - up) * GIANT - (pose.down - 1.0).max(0.0);
+    let base = place.from([0.0, 0.0, low]).raised(-over).from([0.0, 0.0, hips]);
     // bent under the ground's weight, back with the foot, down with the blow
-    let lean = 0.14 + 0.6 * (1.0 - up) - 0.3 * foot + 0.2 * stamp * (1.0 - foot);
+    let lean = to(0.14 + 0.6 * (1.0 - up) - 0.3 * foot + 0.2 * stamp * (1.0 - foot), 0.35 * (1.0 - fall), kneel);
     let body = base.raised(-lean);
     parts.push(("nephilim_body", body, false));
-    parts.push(("nephilim_skull", body.from(NECK).raised(lean * 0.8), false));
+    parts.push(("nephilim_skull", body.from(NECK).raised(lean * 0.8 * (1.0 - 1.6 * kneel) + 0.25 * fall), false));
     for (k, side) in [(0, 1.0), (1, -1.0)] {
         let (hip, knee) = leg(k);
         let thigh = base.from([0.0, HIP * side, 0.0]).raised(hip);
         let shin = thigh.from([0.0, 0.0, -THIGH]).raised(-knee);
         parts.push(("nephilim_thigh", thigh, false));
         parts.push(("nephilim_shin", shin, false));
-        parts.push(("nephilim_foot", shin.from([0.0, 0.0, -SHIN]).raised(knee - hip), false));
+        parts.push(("nephilim_foot", shin.from([0.0, 0.0, -SHIN]).raised(knee - hip + over), false));
         // arms against the legs; both reaching up as it climbs out
         let swing = -0.45 * walk * (phase + k as f32 * std::f32::consts::PI).sin() + lean + 0.9 * foot + 1.9 * (1.0 - up);
+        // one arm flung out ahead, one along its side
+        let swing = to(to(swing, 0.3, kneel), if k == 0 { 2.9 } else { 0.1 }, fall);
+        let elbow = to(0.35 + 0.5 * foot, 0.1, fall);
         let arm = body.from([SHOULDER[0], SHOULDER[1] * side, SHOULDER[2]]).raised(swing);
         parts.push(("nephilim_arm", arm, false));
-        parts.push(("nephilim_forearm", arm.from([0.0, 0.0, -0.66]).raised(0.35 + 0.5 * foot), false));
+        parts.push(("nephilim_forearm", arm.from([0.0, 0.0, -0.66]).raised(elbow), false));
     }
     parts
 }
@@ -350,6 +360,10 @@ pub fn kit(kind: &str) -> Option<Kit> {
         "oilwell" => c(&["deco_oilwell"], 0.2),
         "oiltanksandwell" => c(&["deco_oiltanksandwell"], 0.12),
         "toilet" => c(&["toilet"], 0.6),
+        "giant_skull" => k(&["giant_skull"], &[], 1.0),
+        "giant_spine" => k(&["giant_spine"], &[], 1.0),
+        "giant_ribs" => k(&["giant_ribs"], &[], 1.0),
+        "giant_rib" => k(&["giant_rib"], &[], 1.0),
         _ => None,
     }
 }
@@ -409,6 +423,14 @@ mod tests {
         }
         assert!(low(Pose { stamp: 1.0, ..Pose::UP }, 0.0, 0.3)[1] > 2.5, "the foot goes up");
         assert!(low(Pose { stamp: 1.0, ..Pose::UP }, 0.0, 0.0)[1] < 2.15, "and has come down when it hits");
+        for k in 0..=20 {
+            let pose = Pose { down: k as f32 / 20.0, ..Pose::UP };
+            let parts = giant(ground, pose, 0.4, 0.0);
+            let z: Vec<f32> = parts.iter().flat_map(|(m, at, _)| get(m).corners(at).map(|c| c[2] - 2.0).collect::<Vec<_>>()).collect();
+            let (lo, hi) = (z.iter().copied().fold(f32::MAX, f32::min), z.iter().copied().fold(f32::MIN, f32::max));
+            assert!((-0.45..0.1).contains(&lo), "falling {k}: {lo}");
+            assert!(k < 20 || hi < 0.8, "flat on the ground: {hi}");
+        }
         let top = |pose| giant(ground, pose, 0.0, 0.0).iter().filter(|p| p.0 == "nephilim_skull").flat_map(|(m, at, _)| get(m).corners(at).map(|c| c[2]).collect::<Vec<_>>()).fold(f32::MIN, f32::max);
         assert!(top(Pose::default()) < 2.0, "all under the ground");
         assert!((top(Pose::UP) - 2.0 - GIANT).abs() < 0.15, "{}", top(Pose::UP));

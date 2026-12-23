@@ -812,6 +812,27 @@ fn paint_nephilim(layer: &mut PixelLayer, e: &Entity) {
     let (hx, hy) = (th.cos(), th.sin());
     let asleep = e.asleep;
     let hit = e.flash > 0.0;
+    if !e.alive && e.pose.down > 0.7 {
+        // on its face: shins, thighs, back, skull, one arm flung out ahead
+        let reach = 3.1;
+        layer.paint(cx, cy, reach, |x, y| {
+            let (dx, dy) = (x - cx, y - cy);
+            let (a, c) = (dx * hx + dy * hy, -dx * hy + dy * hx);
+            let strip = |from: f32, to: f32, mid: f32, half: f32| (from..to).contains(&a) && (c - mid).abs() < half;
+            let back = (0.6..1.85).contains(&a) && c.abs() < 0.3 + 0.42 * ((a - 0.6) / 1.0).min(1.0);
+            let col = if (a - 2.15).hypot(c) < 0.3 {
+                shade(BONE, 0.9)
+            } else if back {
+                if c.abs() < 0.07 { shade(BONE, 0.75) } else { (134, 126, 118) }
+            } else if strip(-0.85, 0.72, 0.25, 0.15) || strip(-0.85, 0.72, -0.25, 0.15) || strip(1.5, 2.95, 0.74, 0.13) || strip(0.3, 1.6, -0.76, 0.13) {
+                (112, 105, 98)
+            } else {
+                return None;
+            };
+            Some((col, false))
+        });
+        return;
+    }
     let swing = (e.odometer * 3.0).sin() * 0.35;
     layer.paint(cx, cy, 1.4, |x, y| {
         let (dx, dy) = (x - cx, y - cy);

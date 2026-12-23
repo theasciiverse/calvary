@@ -208,6 +208,54 @@ def slab(x, y, z, rx, ry):
     return [(x + rx, y - ry, z), (x + rx, y + ry, z), (x - rx, y + ry, z), (x - rx, y - ry, z)]
 
 
+def cranium():
+    """A Nephilim's skull, looking along x."""
+    bone, skull = "own 214 204 178", Shape()
+    skull.loft(bone, slab(0.13, 0, 0.0, 0.13, 0.1), slab(0.12, 0, 0.18, 0.15, 0.16))
+    skull.loft(bone, slab(0.06, 0, 0.18, 0.22, 0.2), slab(0.04, 0, 0.42, 0.23, 0.22), close=False)
+    skull.loft(bone, slab(0.04, 0, 0.42, 0.23, 0.22), slab(0.0, 0, 0.56, 0.12, 0.12))
+    for y in (-0.1, 0.1):
+        skull.poly("own 26 20 22", (0.29, y - 0.065, 0.24), (0.29, y + 0.065, 0.24), (0.285, y + 0.055, 0.36), (0.285, y - 0.055, 0.36))
+    skull.poly("own 60 50 46", (0.275, -0.07, 0.07), (0.275, 0.07, 0.07), (0.28, 0.07, 0.11), (0.28, -0.07, 0.11))
+    return skull
+
+
+def giant_bones():
+    """The dead in the digs, map cells, as `sprites::paint_bones` lays them
+    out: on their backs, heads along x, half in the ground. They were
+    greater than any that still walk, but the skull is the same."""
+    bone, worn = "own 214 204 178", "own 168 158 134"
+
+    skull = cranium()  # face up, crown ahead
+    skull.verts = [((z - 0.28) * 4.3, y * 4.3, x * 4.3 - 0.2) for x, y, z in skull.verts]
+    yield "giant_skull", skull
+
+    spine = Shape()
+    for i in range(10):
+        x = -2.44 + i * 0.5
+        spine.box(worn, bone, x, x + 0.36, -0.2, 0.2, -0.3, 0.3)
+        spine.box(worn, bone, x + 0.08, x + 0.28, -0.42, 0.42, -0.3, 0.14)
+    yield "giant_spine", spine
+
+    def rib(s, side, line):
+        """A rib through points (out, up), swept back as it goes out."""
+        rings = []
+        for i, (out, up) in enumerate(line):
+            r = 0.13 - 0.02 * i
+            x = -0.9 * (min(out, 2.0) / 2) ** 2 - 0.12 * i
+            rings.append([(x + r, side * out, up - r), (x + r, side * out, up + r), (x - r, side * out, up + r), (x - r, side * out, up - r)])
+        for i in range(len(rings) - 1):
+            s.loft(bone if i else worn, rings[i], rings[i + 1], close=i == len(rings) - 2)
+
+    pair = Shape()
+    for side in (1, -1):
+        rib(pair, side, [(0.25, 0.1), (1.2, 0.3), (1.85, 0.95), (1.75, 1.65), (1.2, 2.1)])
+    yield "giant_ribs", pair
+    lone = Shape()  # fallen flat, its ends in the ground
+    rib(lone, 1, [(0.2, -0.05), (0.8, 0.2), (1.5, 0.22), (2.1, -0.05)])
+    yield "giant_rib", lone
+
+
 def nephilim():
     """A Nephilim in parts, map cells, each hung from its own joint and
     looking along x: `models::giant` puts them together in a pose. Gaunt and
@@ -227,14 +275,8 @@ def nephilim():
         body.box(bone, bone, -back - 0.07, -back + 0.03, -0.05, 0.05, z, z + 0.11)
     yield "nephilim_body", body
 
-    skull = Shape()  # from the top of the neck
+    skull = cranium()  # from the top of the neck
     skull.loft(dark, slab(-0.02, 0, -0.1, 0.09, 0.1), slab(0.03, 0, 0.12, 0.09, 0.1))
-    skull.loft(bone, slab(0.13, 0, 0.0, 0.13, 0.1), slab(0.12, 0, 0.18, 0.15, 0.16))
-    skull.loft(bone, slab(0.06, 0, 0.18, 0.22, 0.2), slab(0.04, 0, 0.42, 0.23, 0.22), close=False)
-    skull.loft(bone, slab(0.04, 0, 0.42, 0.23, 0.22), slab(0.0, 0, 0.56, 0.12, 0.12))
-    for y in (-0.1, 0.1):
-        skull.poly("own 26 20 22", (0.29, y - 0.065, 0.24), (0.29, y + 0.065, 0.24), (0.285, y + 0.055, 0.36), (0.285, y - 0.055, 0.36))
-    skull.poly("own 60 50 46", (0.275, -0.07, 0.07), (0.275, 0.07, 0.07), (0.28, 0.07, 0.11), (0.28, -0.07, 0.11))
     yield "nephilim_skull", skull
 
     def limb(name, how, a, b, length, end=None):
@@ -298,6 +340,7 @@ def ours():
     yield "cathedral", nave
 
     yield from nephilim()
+    yield from giant_bones()
 
 
 out = ["# Golgotha's models (public domain) and some of ours, baked by tools/models.py"]
