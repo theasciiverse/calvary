@@ -8,6 +8,13 @@
 //! deploy one unit per 10 ticks). Player 1 in the level is the human (team A,
 //! follows the A links), player 2 the computer (team E), player 0 neutral.
 
+mod crates;
+mod hero;
+#[cfg(test)]
+mod original;
+
+pub use crates::{Cargo, Crate, CARGO};
+
 use crate::balance::{self, ORIGINAL_HZ};
 use crate::level::Level;
 use std::collections::{HashMap, VecDeque};
@@ -49,6 +56,33 @@ fn formation_unit(c: char) -> Option<&'static str> {
         _ => return None,
     })
 }
+/// Guns that fire a salvo, a shot every tick, and then reload
+/// (`objs/tower_electric.cpp`, `objs/tower_missile.cpp`).
+fn salvo(kind: &str) -> Option<u32> {
+    match kind {
+        "tower_electric" => Some(20),
+        "tower_missile" => Some(6),
+        _ => None,
+    }
+}
+/// The electric tower has to spin up before it can fire: 0.02 a tick to 0.8.
+const SPIN_UP: f32 = 40.0 / ORIGINAL_HZ;
+/// The tank buster raises its rack, fires its one rocket, and goes up
+/// itself this long after (`objs/tank_buster.cpp`).
+const RACK_UP: f32 = 10.0 / ORIGINAL_HZ;
+const BUSTER_ENDS: f32 = 15.0 / ORIGINAL_HZ;
+/// Health a second that comes back by itself (`turret.cpp`,
+/// `popup_turret.cpp`, `supergun.cpp`, `verybiggun.cpp`, and the cobra in
+/// `scheme/objects.scm`).
+fn mends(kind: &str) -> f32 {
+    match kind {
+        "turret" | "popup_turret" | "verybiggun" | "cobra_tank" => ORIGINAL_HZ,
+        "supergun" => 2.0 * ORIGINAL_HZ,
+        _ => 0.0,
+    }
+}
+/// A unit on a road stops for an enemy vehicle this close ahead of it.
+const ROAD_BLOCK: f32 = 2.0;
 const BANK_INTERVAL: f32 = 500.0 / ORIGINAL_HZ;
 const DEPLOY_INTERVAL: f32 = 10.0 / ORIGINAL_HZ;
 const NODE_REACHED: f32 = 0.35;
@@ -237,7 +271,7 @@ pub enum Class {
     Vehicle,
     /// The player's supertank: position mirrored from `Tank` every tick.
     PlayerTank,
-    /// The computer's supertank, guarding its base.
+    /// The computer's supertank, roaming the map (`hero`).
     EnemyTank,
     /// A money plane: flies its bank's crates to the HQ.
     Plane,
@@ -341,6 +375,14 @@ pub struct Entity {
     /// Going round a road closed by open water: back to this junction,
     /// then on by this branch of it.
     pub detour: Option<(usize, usize)>,
+    /// Shots gone of the salvo, seconds until it is loaded again.
+    spent: u32,
+    reload: f32,
+    /// Seconds an electric tower has spun up, or a tank buster's rack has
+    /// been going up.
+    spin: f32,
+    /// A tank buster that has fired: seconds until it goes up.
+    fuse: Option<f32>,
 }
 
 impl Entity {
@@ -374,6 +416,10 @@ impl Entity {
             asleep: false,
             pose: Pose::UP,
             detour: None,
+            spent: 0,
+            reload: 0.0,
+            spin: 0.0,
+            fuse: None,
         }
     }
 
@@ -467,8 +513,20 @@ impl Entity {
         self.hits().is_none_or(|(ground, air)| if t.airborne() { air } else { ground })
     }
 
+    /// An electric or missile tower shot to a standstill: the original's
+    /// never fall, they shut down at their last point of health, and work
+    /// again, whole, for whoever's engineer takes them.
+    pub fn shut_down(&self) -> bool {
+        self.alive && self.class == Class::Tower && salvo(&self.kind).is_some() && self.hp <= 1.0
+    }
+
+    /// Standing and working: what the win and lose rules count.
+    pub fn in_service(&self) -> bool {
+        self.alive && !self.shut_down()
+    }
+
     pub fn is_target(&self) -> bool {
-        self.alive && !self.asleep && !matches!(self.class, Class::Prop | Class::Pad | Class::Relic)
+        self.in_service() && !self.asleep && !matches!(self.class, Class::Prop | Class::Pad | Class::Relic)
     }
 
     fn stats(&self) -> Option<&'static balance::UnitStats> {
@@ -609,6 +667,8 @@ pub struct World {
     /// Volcano craters, and the time to each one's next bomb.
     pub volcanoes: Vec<(f32, f32, f32)>,
     pub avalanches: Vec<Avalanche>,
+    pub crates: Vec<Crate>,
+    heroes: Vec<hero::Hero>,
     /// Fought at night: enemy vehicles are seen only near our own.
     pub night: bool,
     /// Fog of war, on every map as in the original (each `map_cell` starts
@@ -742,39 +802,16 @@ impl World {
                 k => balance::unit(k).map(|s| s.health as f32).filter(|&h| h > 0.0).unwrap_or(100.0),
             };
             entity_of[oi] = Some(entities.len());
-            entities.push(Entity {
-                kind: o.kind.clone(),
-                class,
-                team: match class {
-                    Class::Prop => Team::Scenery,
-                    Class::Relic => Team::Neutral,
-                    _ => team,
-                },
-                x: o.x,
-                y: o.y,
-                heading: o.theta,
-                turret: 0.0,
-                hp: max_hp,
-                max_hp,
-                alive: true,
-                cooldown: 0.0,
-                target: None,
-                next_node: None,
-                odometer: 0.0,
-                flash: 0.0,
-                crates: 0,
-                bank: None,
-                held: false,
-                order: Order::Route,
-                home: (o.x, o.y),
-                carrier: None,
-                bombing: 0.0,
-                resume: None,
-                takeover: Vec::new(),
-                asleep: o.kind == "nephilim",
-                pose: Pose::default(),
-                detour: None,
-            });
+            let side = match class {
+                Class::Prop => Team::Scenery,
+                Class::Relic => Team::Neutral,
+                _ => team,
+            };
+            let mut e = Entity::shown(&o.kind, class, side, max_hp);
+            (e.x, e.y, e.heading, e.home) = (o.x, o.y, o.theta, (o.x, o.y));
+            e.asleep = o.kind == "nephilim";
+            e.pose = Pose::default();
+            entities.push(e);
         }
         for (oi, o) in level.objects.iter().enumerate() {
             if let Some(e) = entity_of[oi] {
@@ -801,6 +838,8 @@ impl World {
             lava,
             volcanoes,
             avalanches: Vec::new(),
+            crates: Vec::new(),
+            heroes: Vec::new(),
             night: level.night,
             fog: Some(vec![true; level.width * level.height]),
             fog_changed: true,
@@ -1159,6 +1198,7 @@ impl World {
         self.step_fog(dt);
         self.step_avalanches(dt);
         self.step_relics();
+        self.step_crates(dt);
         self.step_bolts(dt);
         self.step_burns(dt);
         for e in &mut self.entities {
@@ -1426,6 +1466,7 @@ impl World {
         e.y = y;
         e.home = (x, y);
         e.target = None;
+        self.rearm_hero(tank);
         self.say(format!("{} supertank rebuilt", side.whose().1));
         true
     }
@@ -1449,35 +1490,9 @@ impl World {
             let (gx, gy) = (self.entities[g].x, self.entities[g].y);
             let start = self.nearest_node(gx, gy, team, true);
             let stats = balance::unit(kind).unwrap();
-            self.entities.push(Entity {
-                kind: kind.to_string(),
-                class: Class::Vehicle,
-                team,
-                x: gx,
-                y: gy,
-                heading: 0.0,
-                turret: 0.0,
-                hp: stats.health as f32,
-                max_hp: stats.health as f32,
-                alive: true,
-                cooldown: 0.0,
-                target: None,
-                next_node: start,
-                odometer: 0.0,
-                flash: 0.0,
-                crates: 0,
-                bank: None,
-                held: false,
-                order: Order::Route,
-                home: (gx, gy),
-                carrier: None,
-                bombing: 0.0,
-                resume: None,
-                takeover: Vec::new(),
-                asleep: false,
-                pose: Pose::UP,
-                detour: None,
-            });
+            let mut e = Entity::shown(kind, Class::Vehicle, team, stats.health as f32);
+            (e.x, e.y, e.home, e.next_node) = (gx, gy, (gx, gy), start);
+            self.entities.push(e);
             self.deploy_timer[t] = DEPLOY_INTERVAL;
             if team != Team::Player {
                 let last = self.entities.len() - 1;
@@ -1530,12 +1545,36 @@ impl World {
             }
             return;
         }
+        {
+            // what mends itself, and what is loading
+            let e = &mut self.entities[i];
+            e.hp = (e.hp + mends(&e.kind) * dt).min(e.max_hp.max(e.hp));
+            if e.reload > 0.0 {
+                e.reload -= dt;
+                if e.reload <= 1e-4 {
+                    (e.reload, e.spent) = (0.0, 0);
+                }
+            }
+            // a tank buster that has fired is done for
+            if let Some(left) = e.fuse {
+                e.fuse = Some(left - dt);
+                if left <= dt {
+                    let hp = e.hp;
+                    self.hurt_inner(i, hp);
+                }
+                return;
+            }
+        }
         if self.entities[i].kind == "repairer" {
             self.repair(i);
             return;
         }
+        if self.entities[i].shut_down() {
+            return;
+        }
         let stats = self.entities[i].stats();
         let detect = match class {
+            // the supertank's row
             Class::EnemyTank => 15.0,
             _ => stats.map_or(5.0, |s| s.detection_range.max(2.0)),
         };
@@ -1562,6 +1601,10 @@ impl World {
             _ => keep.or_else(|| self.nearest_hostile(i, reach)),
         };
         self.entities[i].target = target;
+        if class == Class::EnemyTank {
+            self.hero(i, target, dt);
+            return;
+        }
 
         let kind = self.entities[i].kind.clone();
         // specials: engineers capture, trikes and bomb trucks ram, bridgers
@@ -1580,12 +1623,30 @@ impl World {
             self.bomber_pass(i, target, dt);
             return;
         }
+        // the electric tower spins down again, and the rack comes down, with
+        // nothing to fire at
+        if target.is_none() && self.entities[i].spin > 0.0 {
+            let e = &mut self.entities[i];
+            e.spin = (e.spin - dt).max(0.0);
+        }
         if let Some(t) = target {
             let d = self.dist(i, t) - self.entities[t].radius();
             let (tx, ty) = (self.entities[t].x, self.entities[t].y);
             let e = &mut self.entities[i];
             let aim = (ty - e.y).atan2(tx - e.x);
-            e.turret = aim - e.heading;
+            // towers and turrets have to bring their guns round, 0.1 a tick
+            let mut aimed = true;
+            if matches!(kind.as_str(), "tower_electric" | "tower_missile" | "turret" | "popup_turret") {
+                let off = (aim - e.heading - e.turret + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                e.turret += off.clamp(-ORIGINAL_HZ * 0.1 * dt, ORIGINAL_HZ * 0.1 * dt);
+                aimed = off.abs() < 0.1;
+            } else {
+                e.turret = aim - e.heading;
+            }
+            if kind == "tower_electric" {
+                e.spin = (e.spin + dt).min(SPIN_UP);
+                aimed &= e.spin >= SPIN_UP - 1e-3;
+            }
             if matches!(kind.as_str(), "trike" | "bomb_truck") {
                 if d <= 0.6 {
                     let w = if kind == "trike" { "trike" } else { "bomb_truck" };
@@ -1606,17 +1667,41 @@ impl World {
                     if team.friendly() && self.near_holy(tx, ty, blast) {
                         return;
                     }
-                    if self.entities[i].cooldown == 0.0 {
-                        // the supertank row has fire delay 0; give the computer's
-                        // supertank the player's own 120mm reload instead
-                        let delay = if class == Class::EnemyTank { crate::tank::MAIN_RELOAD } else { stats.map_or(1.0, |s| s.fire_delay).max(1.0) / ORIGINAL_HZ };
-                        self.entities[i].cooldown = delay;
-                        self.fire(i, w, t);
+                    if kind == "tank_buster" {
+                        self.entities[i].spin += dt;
+                        aimed = self.entities[i].spin >= RACK_UP;
                     }
-                    return;
+                    let delay = stats.map_or(1.0, |s| s.fire_delay).max(1.0) / ORIGINAL_HZ;
+                    let full = salvo(&kind);
+                    let loaded = full.is_none_or(|n| self.entities[i].spent < n);
+                    if aimed && loaded && self.entities[i].cooldown <= 1e-4 {
+                        let e = &mut self.entities[i];
+                        if full.is_some() {
+                            // the reload runs from the last shot fired
+                            (e.spent, e.reload, e.cooldown) = (e.spent + 1, delay, 1.0 / ORIGINAL_HZ);
+                        } else {
+                            e.cooldown = delay;
+                        }
+                        self.fire(i, w, t);
+                        if kind == "tank_buster" {
+                            self.entities[i].fuse = Some(BUSTER_ENDS);
+                            return;
+                        }
+                    }
+                    // on the road or sent somewhere, a unit drives on as it
+                    // fires (`g1_map_piece_class::think`); at the end of its
+                    // road, or sent at this very enemy, it stands
+                    let drives = match order {
+                        Order::Route => self.entities[i].next_node.is_some() || flies(&kind),
+                        Order::Move(..) | Order::Home(..) => true,
+                        Order::Hold | Order::Attack(_) => false,
+                    };
+                    if !drives {
+                        return;
+                    }
                 }
             }
-            if class == Class::EnemyTank || matches!(order, Order::Attack(_)) {
+            if matches!(order, Order::Attack(_)) {
                 self.drive_off_route(i, tx, ty, dt);
                 return;
             }
@@ -1624,6 +1709,7 @@ impl World {
         match class {
             Class::Vehicle if self.entities[i].held => {}
             Class::Vehicle => match order {
+                Order::Route if self.way_barred(i) => {}
                 Order::Route => self.follow_path(i, dt),
                 Order::Hold => {}
                 Order::Move(x, y) => {
@@ -1635,14 +1721,25 @@ impl World {
                 Order::Attack(_) => self.entities[i].order = Order::Hold,
                 Order::Home(x, y) => self.go_home(i, x, y, dt),
             },
-            Class::EnemyTank => {
-                let (hx, hy) = self.entities[i].home;
-                if (self.entities[i].x - hx).hypot(self.entities[i].y - hy) > 1.0 {
-                    self.drive_off_route(i, hx, hy, dt);
-                }
-            }
             _ => {}
         }
+    }
+
+    /// Whether an enemy vehicle stands close ahead on the road: whoever is
+    /// armed stops for it (`g1_map_piece_class::check_move`).
+    fn way_barred(&self, i: usize) -> bool {
+        let me = &self.entities[i];
+        let Some(n) = me.next_node.filter(|_| me.weapon().is_some() && !me.airborne()) else { return false };
+        let (dx, dy) = (self.nodes[n].x - me.x, self.nodes[n].y - me.y);
+        let d = dx.hypot(dy).max(1e-3);
+        self.entities.iter().any(|e| {
+            if !(e.class == Class::Vehicle && e.is_target() && !e.airborne() && me.can_attack(e)) {
+                return false;
+            }
+            let (ex, ey) = (e.x - me.x, e.y - me.y);
+            let along = (ex * dx + ey * dy) / d;
+            along > 0.0 && along < ROAD_BLOCK + me.radius() && (ex * dy - ey * dx).abs() / d < 0.8
+        })
     }
 
     /// The repairer (`objs/repairer.cpp`): a crane on a pad that mends the
@@ -1936,6 +2033,10 @@ impl World {
         }
         self.entities[s].team = me.team;
         self.entities[s].target = None;
+        if salvo(&kind).is_some() {
+            // taken over, it is made whole again
+            self.entities[s].hp = self.entities[s].max_hp;
+        }
         self.entities[i].alive = false;
         if class == Class::Pad {
             // what the pad stands for goes over with it, then its turret
@@ -1965,7 +2066,10 @@ impl World {
     fn fire(&mut self, i: usize, weapon: &'static str, target: usize) {
         let Some(w) = balance::weapon(weapon) else { return };
         let at = (self.entities[i].x, self.entities[i].y);
-        self.sound(crate::audio::fire_sound(weapon), Some(at), 0.5);
+        // (a burst of lightning is one crackle, not twenty)
+        if self.entities[i].kind != "tower_electric" || self.entities[i].spent == 1 {
+            self.sound(crate::audio::fire_sound(weapon), Some(at), 0.5);
+        }
         let (e, t) = (&self.entities[i], &self.entities[target]);
         let mut speed = if w.speed <= 0.0 { 0.0 } else { (w.speed * ORIGINAL_HZ).max(4.0) };
         if weapon == "super_mortar" {
@@ -2598,12 +2702,12 @@ impl World {
     }
 
     fn hurt_by(&mut self, j: usize, amount: f32, by_stank: bool) {
-        let was_alive = self.entities[j].alive && self.entities[j].hp > 0.0;
+        let was_alive = self.entities[j].in_service() && self.entities[j].hp > 0.0;
         self.hurt_inner(j, amount);
         let e = &self.entities[j];
         // (only for what is `DANGEROUS`: a base is worth nothing,
         // `g1_player_piece_class::notify_damage` in `objs/stank.cpp`)
-        if by_stank && was_alive && !e.alive && e.team.hostile(Team::Player) && e.dangerous() {
+        if by_stank && was_alive && !e.in_service() && e.team.hostile(Team::Player) && e.dangerous() {
             let before = self.upgrade_level();
             let score = match e.class {
                 Class::EnemyTank => balance::unit("stank").map_or(0, |s| s.cost),
@@ -2618,15 +2722,29 @@ impl World {
         }
     }
 
+    /// Take `amount` off entity `j`, and see to its end if that was all.
     fn hurt_inner(&mut self, j: usize, amount: f32) {
         let e = &mut self.entities[j];
-        if !e.alive {
+        if !e.in_service() {
             return;
         }
         e.hp -= amount;
         e.flash = 0.15;
         if !matches!(e.class, Class::Vehicle | Class::PlayerTank | Class::EnemyTank | Class::Plane) {
             log::debug!("{:?} {} hit for {amount:.0}, {:.0} left", e.team, e.kind, e.hp);
+        }
+        if e.class == Class::Tower && salvo(&e.kind).is_some() && e.hp <= 1.0 {
+            (e.hp, e.target, e.spin) = (1.0, None, 0.0);
+            let (team, kind, at) = (e.team, e.kind.replace('_', " "), (e.x, e.y));
+            log::info!("{team:?} {kind} shut down");
+            self.sound("fire/electric_tower_power_down_22khz.mp3", Some(at), 1.0);
+            if team == Team::Player {
+                self.radio("narrative/turret_lost_22khz.mp3");
+                self.say(format!("Our {kind} has shut down"));
+            } else if team.hostile(Team::Player) {
+                self.say(format!("Enemy {kind} shut down: an engineer can take it"));
+            }
+            return;
         }
         if e.hp > 0.0 {
             return;
@@ -2679,6 +2797,9 @@ impl World {
             _ => {}
         }
         log::info!("destroyed {team:?} {kind}");
+        if team != Team::Player && class != Class::Prop {
+            self.maybe_crate(x, y);
+        }
         if class == Class::Bridge {
             self.say(if team.friendly() { "Our bridge is down" } else { "Enemy bridge destroyed" });
             return;

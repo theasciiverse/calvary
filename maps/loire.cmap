@@ -5,7 +5,7 @@ music = "Turin_Italy.mp3"
 win = ["no mainbasepad 6"]
 lose = ["no mainbasepad 1"]
 build = ["peon_tank", "electric_car", "rocket_tank", "trike", "tank_buster", "engineer", "cobra_tank", "helicopter", "jet", "bomber"]
-money = [10000, 0, 0, 15000]
+money = [10000, 0, 0, 8000]
 legend = '''
 W 6 egyptwater1
 w 6 egyptwater4
@@ -232,6 +232,9 @@ airbase 1 66.5 92.5 0.0000 1000
 bank 1 48.5 84.5 0.0000 4000
 moneyplane 1 48.5 84.5 0.0000 0
 stank 1 61.5 82.5 -1.5708 1000
+tower_missile 1 55.5 81.5 0.0000 600
+turret 1 51.5 78.0 0.0000 200
+turret 1 68.5 78.5 0.0000 200
 francecastle 4 61.0 32.5 0.0000 100
 mainbasepad 6 58.0 38.0 0.0000 4000
 garage 6 66.5 40.5 0.0000 1000
@@ -246,21 +249,19 @@ base_launcher 6 66.5 30.5 0.0000 1000
 turret 6 40.5 60.5 0.0000 200
 turret 6 90.5 60.5 0.0000 200
 peon_tank 6 60.5 40.5 1.5708 0
-cobra_tank 6 63.5 40.5 1.5708 0
-rocket_tank 6 60.5 42.0 1.5708 0
-electric_car 6 63.5 42.0 1.5708 0
-path_object 1 58.5 84.5 0.0000 100 A:24,29
-path_object 1 40.5 76.5 0.0000 100 A:25 E:23 W:23
-path_object 1 36.5 64.5 0.0000 100 A:26 E:24 W:24
-path_object 1 44.5 54.5 0.0000 100 A:27 E:25 W:25
-path_object 1 62.5 50.5 0.0000 100 A:28 E:26 W:26
-path_object 1 62.5 42.5 0.0000 100 E:27 W:27
-path_object 1 82.5 78.5 0.0000 100 A:30 E:23 W:23
-path_object 1 92.5 73.5 0.0000 100 A:31 E:29 W:29
-path_object 1 92.5 66.5 0.0000 100 A:32 E:30 W:30
-path_object 1 88.5 46.5 0.0000 100 A:33 E:31 W:31
-path_object 1 76.5 36.5 0.0000 100 A:34 E:32 W:32
-path_object 1 66.5 36.5 0.0000 100 E:33 W:33
+rocket_tank 6 63.5 40.5 1.5708 0
+path_object 1 58.5 84.5 0.0000 100 A:25,30
+path_object 1 40.5 76.5 0.0000 100 A:26 E:24 W:24
+path_object 1 36.5 64.5 0.0000 100 A:27 E:25 W:25
+path_object 1 44.5 54.5 0.0000 100 A:28 E:26 W:26
+path_object 1 62.5 50.5 0.0000 100 A:29 E:27 W:27
+path_object 1 62.5 42.5 0.0000 100 E:28 W:28
+path_object 1 82.5 78.5 0.0000 100 A:31 E:24 W:24
+path_object 1 92.5 73.5 0.0000 100 A:32 E:30 W:30
+path_object 1 92.5 66.5 0.0000 100 A:33 E:31 W:31
+path_object 1 88.5 46.5 0.0000 100 A:34 E:32 W:32
+path_object 1 76.5 36.5 0.0000 100 A:35 E:33 W:33
+path_object 1 66.5 36.5 0.0000 100 E:34 W:34
 pinetree 4 64.2 70.9 0.0000 100
 pinetree 4 87.4 72.9 0.0000 100
 silobigfull2x2 4 118.0 40.4 1.5708 100

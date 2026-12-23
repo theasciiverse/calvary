@@ -18,9 +18,6 @@ pub const GEARS: [f32; 5] = [-0.4, 0.0, 0.35, 0.7, 1.0];
 const MAX_GRADE: f32 = 1.6;
 const RADIUS: f32 = 0.6;
 
-/// The 120mm's reload in `def_stank_weapons` is 5 ticks; also used for the
-/// computer's supertank.
-pub const MAIN_RELOAD: f32 = 0.5;
 pub const CHAIN_RELOAD: f32 = 0.08;
 
 /// `upgrade_levels` from the original `scheme/start.scm`: main gun, rocket,

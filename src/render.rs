@@ -237,6 +237,9 @@ fn draw_tactical(f: &mut Frame, area: Rect, g: &Game) {
     for p in &g.debris.pieces {
         sprites::paint_piece(&mut layer, p);
     }
+    for c in &w.crates {
+        sprites::paint_crate(&mut layer, c, g.time);
+    }
     for e in &w.entities {
         if e.class != Class::PlayerTank && w.seen(e) {
             sprites::paint_health(&mut layer, e);
@@ -511,6 +514,7 @@ fn draw_strategy(f: &mut Frame, area: Rect, g: &Game) {
             Class::Bank => '$',
             Class::Tower if e.kind == "supergun" => 'S',
             Class::Tower if e.kind == "keyhole" => '⊙',
+            Class::Tower if e.shut_down() => 't',
             Class::Tower => 'T',
             Class::EnemyTank | Class::PlayerTank => '◆',
             Class::Plane => '+',
@@ -524,6 +528,12 @@ fn draw_strategy(f: &mut Frame, area: Rect, g: &Game) {
             if let Some(cell) = buf.cell_mut(pos) {
                 cell.set_char(glyph).set_fg(team_color(e.team)).set_bg(Color::Black);
             }
+        }
+    }
+    for c in w.crates.iter().filter(|c| !w.fogged(c.x, c.y)) {
+        if let Some(cell) = to_cell(c.x, c.y).and_then(|pos| buf.cell_mut(pos)) {
+            let (r, g, b) = c.cargo.color();
+            cell.set_char('▪').set_fg(Color::Rgb(r, g, b)).set_bg(Color::Black);
         }
     }
     // relics last, in gold, over whoever carries them
@@ -857,6 +867,7 @@ const HELP: &[(&str, &str)] = &[
     ("", "Units drive the paths to the enemy base; money planes fly bank crates home."),
     ("", "Engineers capture banks and towers; bridgers span gaps (╳ on the map)."),
     ("", "Kills earn upgrades for your next supertank. Park at your HQ to rearm."),
+    ("", "Drive over a crate for armor, shells, rockets or money; it lasts 20 s."),
     ("", "Destroy the enemy HQ to win."),
     ("[ ]", "previous / next level"),
     ("F1 / H / ?", "this help (the game pauses)"),

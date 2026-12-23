@@ -9,7 +9,9 @@ was making when the company closed in 1998. You drive a supertank yourself
 while your garage sends tanks, rocket tanks, electric cars and engineers
 down the roads to the enemy, and you choose which roads they take. Kills
 earn upgrades for your next supertank; banks fill crates of money that
-planes fly home.
+planes fly home. What you destroy sometimes leaves a crate of armor, shells,
+rockets or money: drive over it before it is gone. A tower shot dark still
+stands, and works again for whoever's engineer takes it.
 
 2048. An American archaeologist is murdered, Iraq is blamed, and America
 goes in. Commander John Fisher leads the incursion, and at her dig sites

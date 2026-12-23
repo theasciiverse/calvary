@@ -18,6 +18,7 @@
 //! s X Y Z ...                    shots in flight
 //! b X Y ...                      bolts in flight
 //! x X Y POWER                    an explosion
+//! c X Y CARGO LEFT ...           crates lying about
 //! i CELL LEFT                    sea ice cracked (0 to 1 left) or broken (0)
 //! ```
 //!
@@ -26,7 +27,7 @@
 //! minute of battle).
 
 use crate::game::{Game, LEVELS};
-use crate::world::{Class, Entity, Pose, Team};
+use crate::world::{Class, Crate, Entity, Pose, Team, CARGO};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use std::fmt::Write as _;
@@ -127,6 +128,13 @@ impl Recorder {
             }
             self.text.push('\n');
         }
+        if !g.world.crates.is_empty() {
+            self.text.push('c');
+            for c in &g.world.crates {
+                let _ = write!(self.text, " {} {} {} {}", q(c.x), q(c.y), c.cargo as usize, q(c.left));
+            }
+            self.text.push('\n');
+        }
         for b in &g.last_blasts {
             // powder snow is written as a negative power
             let _ = writeln!(self.text, "x {} {} {}", q(b.x), q(b.y), q(if b.snow { -b.power } else { b.power }));
@@ -164,6 +172,7 @@ struct Tick {
     bolts: Vec<(f32, f32)>,
     blasts: Vec<(f32, f32, f32)>,
     ice: Vec<(usize, f32)>,
+    crates: Vec<Crate>,
 }
 
 /// A loaded film, ready to play into a `Game`.
@@ -234,6 +243,10 @@ impl Film {
                 }
                 "s" => ticks.last_mut().unwrap().shots = nums(it).chunks_exact(3).map(|c| (c[0], c[1], c[2])).collect(),
                 "b" => ticks.last_mut().unwrap().bolts = nums(it).chunks_exact(2).map(|c| (c[0], c[1])).collect(),
+                "c" => {
+                    ticks.last_mut().unwrap().crates =
+                        nums(it).chunks_exact(4).filter_map(|c| Some(Crate { x: c[0], y: c[1], cargo: *CARGO.get(c[2] as usize)?, left: c[3] })).collect();
+                }
                 "x" => {
                     let v = nums(it);
                     if v.len() >= 3 {
@@ -322,6 +335,7 @@ impl Film {
             }
         }
         g.shots = t.shots.iter().map(|&(x, y, z)| crate::game::Shot::shown(x, y, z)).collect();
+        g.world.crates = t.crates.clone();
         g.world.bolts = t.bolts.iter().map(|&(x, y)| crate::world::Bolt::shown(x, y)).collect();
         for &(x, y, power) in &t.blasts {
             g.blast(x, y, power.abs(), power < 0.0);

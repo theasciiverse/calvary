@@ -1204,17 +1204,19 @@ mod tests {
     /// mission_report -- --ignored --nocapture` (default mission 2). A
     /// scripted player orders a bridger a minute where the map offers them,
     /// and every 20 s the next of the map's other units; with `SUPERTANK=1`
-    /// the enemy towers and armour are cleared every minute from 2:00 and
+    /// the enemy towers, armour and supertank are cleared every minute from 2:00 and
     /// the supertank parks on the map's site to hold, and supply trucks wait
     /// at home until 2:00, standing in for the supertank's work
     /// (`CLEAR_EVERY=30`: clear every 30 s instead, a closer escort). `RUST_LOG=info` shows the battle's log,
-    /// `TRUCKS=1` where the supply trucks are each minute.
+    /// `TRUCKS=1` where the supply trucks are each minute, and `MAP=file`
+    /// probes a `.cmap` in place of the built-in one.
     #[test]
     #[ignore]
     fn mission_report() {
         let _ = env_logger::builder().is_test(true).try_init();
         let n: usize = std::env::var("MISSION").ok().and_then(|m| m.parse().ok()).unwrap_or(2);
-        let (level, _, _) = map(&MISSIONS[n - 1]).unwrap();
+        let file = std::env::var("MAP").ok().map(|p| std::fs::read_to_string(p).unwrap());
+        let level = file.map_or_else(|| map(&MISSIONS[n - 1]).unwrap().0, |t| crate::cmap::parse(&t).unwrap().0);
         let mut w = World::from_level(&level);
         let supertank = std::env::var("SUPERTANK").is_ok();
         let every: usize = std::env::var("CLEAR_EVERY").ok().and_then(|m| m.parse().ok()).unwrap_or(60);
@@ -1243,7 +1245,7 @@ mod tests {
                 eprintln!("{s}s trucks {}", at.join(" "));
             }
             if supertank && s >= from && s % every == 0 {
-                for e in w.entities.iter_mut().filter(|e| e.team.hostile(Team::Player) && matches!(e.class, Class::Tower | Class::Vehicle) && !spare.contains(&e.kind)) {
+                for e in w.entities.iter_mut().filter(|e| e.team.hostile(Team::Player) && matches!(e.class, Class::Tower | Class::Vehicle | Class::EnemyTank) && !spare.contains(&e.kind)) {
                     e.alive = false;
                 }
                 if let (Some(t), Some(site)) = (w.player_tank, w.sites().first().copied()) {
@@ -1283,6 +1285,20 @@ mod tests {
                         });
                     if let Some(b) = building {
                         w.command(&[i], crate::world::Command::Attack(b));
+                    }
+                }
+                // and sends its engineers for banks still to be had
+                for i in 0..w.entities.len() {
+                    let e = &w.entities[i];
+                    if !(e.alive && e.team == Team::Player && e.kind == "engineer") || matches!(e.order, crate::world::Order::Home(..)) {
+                        continue;
+                    }
+                    let bank = w.entities.iter().filter(|b| b.alive && b.class == Class::Bank && b.team != Team::Player && !b.team.friendly()).min_by(|a, b| {
+                        let d = |j: &crate::world::Entity| (j.x - e.x).hypot(j.y - e.y);
+                        d(a).total_cmp(&d(b))
+                    });
+                    if let Some((bx, by)) = bank.map(|b| (b.x, b.y)) {
+                        (w.entities[i].order, w.entities[i].next_node) = (crate::world::Order::Home(bx, by), None);
                     }
                 }
                 // and sends the nearest unit for a relic lying loose

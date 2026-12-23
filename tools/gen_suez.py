@@ -90,6 +90,9 @@ m.obj("stank", 1, 96.5, 46.5, WEST, 1000)
 for k in range(6):
     m.obj("car", 1, 99.0 + k * 1.5, 47.5 + (k % 2) * 0.8, WEST, 0)
 m.obj("turret", 1, POST[0] + 3, POST[1] - 3, 0, 200)
+# (enemy columns fire as they drive, as the original's do: the base has guns)
+for x, y in [(93.5, 43.0), (93.5, 50.5)]:
+    m.obj("turret", 1, x, y, 0, 200)
 m.obj("bigwhitetent", 4, POST[0] - 3, POST[1] + 3, 0, 100)
 m.obj("mainbasepad", 2, *EUROPEANS, 0, 4000)
 m.obj("garage", 2, 20.5, 79.5, 0, 1000)
@@ -114,4 +117,4 @@ for k, y in enumerate(CROSSINGS):
         m.obj("cabin_small", 4, x, y + 3.5, 0, 100)
 
 m.write(sys.argv[1], LEGEND, tile, height, "Cairo_Egypt.mp3", [f"reach 1 car {POST[0]} {POST[1]} 5 4"], ["no mainbasepad 1", "lost 1 car 3"],
-        build=["peon_tank", "rocket_tank", "trike", "engineer", "bridger"], money=[10000, 8000, 6000])
+        build=["peon_tank", "rocket_tank", "trike", "engineer", "bridger"], money=[10000, 6000, 4000])

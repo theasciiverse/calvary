@@ -743,7 +743,8 @@ Layout: `src/level.rs` (format reader, objects, paths + tests),
 briefing and result screens, saved progress),
 `src/balance.rs` (reads `data/balance.scm`), `src/terrain.rs` (heights,
 tile colours, shading), `src/tank.rs` (supertank physics), `src/world.rs`
-(entities, path graph, combat, economy, computer player, battle probe),
+(entities, path graph, combat, economy, computer player, battle probe;
+`src/world/hero.rs` the computer's supertank, `src/world/crates.rs` crates),
 `src/game.rs` (ties the supertank, its shots, the world and particles
 together; bundled levels), `src/sprites.rs` (half-block pixel layer and
 every sprite), `src/models.rs` (the original's 3D models),
@@ -1159,22 +1160,52 @@ sprite with a ground shadow, flying low along routes.
 The whole game, code and port against the original's source. The bugs
 found were fixed the same night; where the port plays differently from the
 original on purpose or by oversight, and a change would move the balance of
-all 40 missions, it was left for David to decide. Read in the source, not
-measured in play:
+all 40 missions, it was left for David to decide. What is still open, read
+in the source, not measured in play:
 
-- **Towers.** The electric tower fires 20 bolts in a burst (about 44 damage a
-  second, after a 4 s spin-up; ours 4) and the missile tower six missiles a
-  salvo (about 100 a second; ours 20). At 1 health they shut down and can be
-  taken back at full health; ours are destroyed.
-- **Tank busters** fire one rocket and are gone (`objs/tank_buster.cpp`); ours
-  fire every 0.1 s for ever.
-- **Regeneration.** Turrets, superguns and cobras mend themselves.
-- **Moving fire.** Units shoot without leaving the road; ours stop.
-- **Turning.** Guns turn before they fire; ours aim at once.
-- **Computer supertank** roams with every weapon; ours guards its HQ.
+- **Turning.** Vehicles' guns turn before they fire; ours aim at once
+  (towers and turrets turn theirs).
 - **Money.** Neutral banks fill up from the start; taken banks fly planes.
-- **Lives.** Four supertanks and more for 10000 each; ours three.
-- **Crates** (1 kill in 8 drops armor, shells, rockets or money) are missing.
+- **Lives.** Four supertanks and more for 10000 each; ours three. The
+  computer's first three replacements are free; ours always cost 10000.
+
+Closed the same day, at David's word (`src/world/original.rs` checks each
+against the original's numbers):
+
+- **Towers** (`salvo`): the electric tower spins up for 4 s, then fires 20
+  bolts, one a tick, and loads for 2.5 s; the missile tower fires six
+  missiles the same way. At their last point of health they shut down
+  instead of falling (`Entity::shut_down`: dark, `t` on the map, no target),
+  which the win and lose rules count as gone (`in_service`), and an engineer
+  puts one back to full health for his side. Towers and turrets bring their
+  guns round at 0.1 rad a tick.
+- **Tank busters** raise the rack for a second, fire one rocket (1000), and
+  go up themselves 1.5 s later.
+- **Mending** (`mends`): turrets and cobras 1 a tick, superguns 2.
+- **Moving fire**: units on a road, or sent somewhere, drive on as they
+  shoot; they stop only for an enemy vehicle close ahead on their road
+  (`way_barred`), at the road's end, on Hold, or attacking what they were
+  sent at.
+- **The computer's supertank** (`src/world/hero.rs`, after `guide_hero`):
+  drives to one random place after another, circles what it meets, and fires
+  a rocket at another supertank, else the main gun, else the machine gun,
+  with the player's own ammunition; it refits at its HQ. Ours: it finds its
+  way round rock and water (the original gave up after 300 ticks), and goes
+  home when it has run dry.
+- **Crates** (`src/world/crates.rs`): one in eight of what is destroyed, not
+  ours, leaves one for 20 s: 50 armor, 20 shells, 20 machine gun rounds, a
+  rocket or $1000, with the original's models (lids colored by contents) and
+  sounds. The computer's supertanks take them too. Ours: picked up within
+  0.9 cells, the original's 0.5.
+
+All 40 missions were probed again. With the stand-in all are won; Rome, the
+Loire and Suez were lost at first (enemy columns no longer stop at the first
+shot, so they reach a base with nobody driving in under two minutes), as was
+Munich, so those bases got a few guns, and the enemy there less money or a
+smaller first column. The probe's stand-in now also clears the enemy
+supertank and sends engineers for banks, and `MAP=file` probes a `.cmap`
+without a rebuild. Times written in the mission notes above are from before
+this.
 
 ## Status
 

@@ -272,7 +272,11 @@ pub fn paint_vehicle(layer: &mut PixelLayer, look: Look, pal: Palette, pose: Pos
 }
 
 pub fn paint_entity(layer: &mut PixelLayer, e: &Entity, time: f32) {
-    let pal = palette(e.team);
+    let mut pal = palette(e.team);
+    if e.shut_down() {
+        // dark, with only a trace of whose it was
+        (pal.body, pal.front, pal.turret) = (mix(pal.body, (38, 36, 34), 0.75), mix(pal.front, (38, 36, 34), 0.75), mix(pal.turret, (38, 36, 34), 0.75));
+    }
     match e.class {
         Class::Vehicle if crate::world::flies(&e.kind) => paint_aircraft(layer, e, pal, time),
         Class::Vehicle if e.kind == "nephilim" => paint_nephilim(layer, e),
@@ -968,6 +972,25 @@ fn paint_keyhole(layer: &mut PixelLayer, e: &Entity, time: f32) {
             shade((86, 72, 92), 0.75 + 0.15 * slab)
         };
         Some((if hit { mix(col, (255, 255, 255), 0.5) } else { col }, false))
+    });
+}
+
+/// A crate somebody's end left behind: a wooden box with a lid in the color
+/// of what is in it, in a ring that pulses, blinking before it goes.
+pub fn paint_crate(layer: &mut PixelLayer, c: &crate::world::Crate, time: f32) {
+    if c.left < 4.0 && (c.left * 4.0) as i32 % 2 == 0 {
+        return;
+    }
+    let color = c.cargo.color();
+    let pulse = 0.5 + 0.5 * (time * 5.0).sin();
+    layer.paint(c.x, c.y, 1.0, |x, y| {
+        let (dx, dy) = (x - c.x, y - c.y);
+        if dx.abs() <= 0.34 && dy.abs() <= 0.34 {
+            let edge = dx.abs().max(dy.abs()) > 0.22;
+            return Some((if edge { (120, 74, 43) } else { color }, true));
+        }
+        let r = dx.hypot(dy);
+        (0.6..=0.68 + 0.14 * pulse).contains(&r).then(|| (mix((40, 42, 46), color, 0.4 + 0.6 * pulse), false))
     });
 }
 

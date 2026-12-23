@@ -72,8 +72,14 @@ SCENERY = """chunk_supertankbase chunk_supertanktop chunk_peon_body chunk_peon_t
     onelargecrate threelargecrates ruinsoneonly ruinstwoonly ruinscorner ruinspad greeceship1 greecetug deco_oilwell
     toilet deco_oiltanksandwell mainbasefull010698 deco_bridgebeam greecedockfull dockslant floorpad
     deco_metalbridgepole jerustemple1 templebigfull3x4 greclighthouse francecastle bridge_end waterpumpbuild
-    builduglystuccolittlewin buildorange2backdoors moneycrate""".split()
+    builduglystuccolittlewin buildorange2backdoors moneycrate crate_health crate_missiles crate_bullets
+    crate_minigun crate_money""".split()
 MODELS = {name: rule for names, rule in ARMY.items() for name in names.split()} | {name: None for name in SCENERY}
+# The crates' symbols average out to the same brown, so their lids take the
+# color of what is in them (`Cargo::color` in src/world/crates.rs), the sides
+# a little of it.
+CRATES = {"crate_health": (90, 150, 255), "crate_missiles": (240, 240, 235), "crate_bullets": (240, 80, 60),
+          "crate_minigun": (250, 215, 70), "crate_money": (90, 220, 110)}
 QUADS, TEXTURES, VERTS = 18, 19, 20
 
 files = {os.path.splitext(f)[0].lower(): f for f in sorted(os.listdir(os.path.join(FORK, "textures")))}
@@ -485,6 +491,10 @@ for name, rule in MODELS.items():
     verts, quads = load(name)
     built = rule is None or name == "bank"
     quads = [(refs, paint(stem, rule), fresh(mean_rgb(stem), stem) if built else mean_rgb(stem)) for refs, stem in quads if paint(stem, rule)]
+    if name in CRATES:
+        lid = max(v[2] for v in verts)
+        tint = [1.0 if all(verts[r][2] == lid for r in refs) else 0.3 for refs, _, _ in quads]
+        quads = [(refs, kind, tuple(round(a + (b - a) * t) for a, b in zip(c, CRATES[name]))) for (refs, kind, c), t in zip(quads, tint)]
     light = [sum(c) / 3 for _, kind, c in quads if kind != "own"]
     middle = sum(light) / len(light) if light else 1
     out.append(f"model {name}")

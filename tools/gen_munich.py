@@ -87,6 +87,9 @@ m.obj("airbase", 1, 110.5, 62.5, 0, 1000)
 m.obj("bank", 1, 98.5, 76.5, 0, 4000)
 m.obj("moneyplane", 1, 98.5, 76.5, 0, 0)
 m.obj("stank", 1, 97.5, 64.5, math.pi, 1000)
+# (enemy columns fire as they drive, as the original's do: the base has guns)
+for kind, x, y, hp in [("tower_missile", 95.5, 67.0, 600), ("turret", 97.0, 59.5, 200), ("turret", 99.5, 73.5, 200)]:
+    m.obj(kind, 1, x, y, 0, hp)
 # the Order: its HQ, the three factories, their guns, the tank line
 m.obj("mainbasepad", 6, *ORDER_HQ, 0, 4000)
 for x, y in FACTORIES:
@@ -103,7 +106,7 @@ for fx, fy in FACTORIES:
     m.obj("tower_missile", 6, fx + 3.0, fy + 2.5, 0, 600)
     m.obj("turret", 6, fx - 2.5, fy + 3.0, 0, 200)
 m.obj("supergun", 6, 26.5, 26.5, 0, 1200)
-for k in range(5):
+for k in range(2):
     m.obj("cobra_tank", 6, 12.5 + k * 2.5, 20.5, 0.0, 0)
 m.roads(roads)
 # the works' sheds and the city's houses
@@ -123,4 +126,4 @@ for _ in range(2500):
 
 m.write(sys.argv[1], LEGEND, tile, height, "Munich_Germany.mp3", ["no garage 6"], ["no mainbasepad 1"],
         build=["peon_tank", "electric_car", "rocket_tank", "trike", "tank_buster", "engineer", "cobra_tank", "helicopter", "jet", "bomber"],
-        money=[10000, 0, 0, 20000])
+        money=[10000, 0, 0, 12000])

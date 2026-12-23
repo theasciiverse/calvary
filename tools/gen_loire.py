@@ -94,6 +94,9 @@ m.obj("airbase", 1, 66.5, 92.5, 0, 1000)
 m.obj("bank", 1, 48.5, 84.5, 0, 4000)
 m.obj("moneyplane", 1, 48.5, 84.5, 0, 0)
 m.obj("stank", 1, 61.5, 82.5, NORTH, 1000)
+# (enemy columns fire as they drive, as the original's do: the base has guns)
+for kind, x, y, hp in [("tower_missile", 55.5, 81.5, 600), ("turret", 51.5, 78.0, 200), ("turret", 68.5, 78.5, 200)]:
+    m.obj(kind, 1, x, y, 0, hp)
 # the Order: the chateau, its HQ and garage in the courtyard, the supergun,
 # towers on the wall, a bank and a launcher
 m.obj("francecastle", 4, CHATEAU[0] - 1.0, CHATEAU[1] - 3.5, 0.0, 100)
@@ -105,7 +108,7 @@ m.obj("supergun", 6, CHATEAU[0] - 5.5, CHATEAU[1] - 4.0, 0, 1200)
 for kind, x, y, hp in [("tower_missile", 55.5, 46.5, 600), ("tower_missile", 69.5, 46.5, 600), ("tower_electric", 70.5, 29.5, 600), ("turret", 51.5, 30.5, 200),
                        ("base_launcher", 66.5, 30.5, 1000), ("turret", 40.5, 60.5, 200), ("turret", 90.5, 60.5, 200)]:
     m.obj(kind, 6, x, y, 0, hp)
-for k, kind in enumerate(["peon_tank", "cobra_tank", "rocket_tank", "electric_car"]):
+for k, kind in enumerate(["peon_tank", "rocket_tank"]):
     m.obj(kind, 6, 60.5 + (k % 2) * 3, 40.5 + (k // 2) * 1.5, math.pi / 2, 0)
 m.roads(roads)
 # the formal gardens' hedges, poplars along the river, farms and vines
@@ -119,4 +122,4 @@ for _ in range(1200):
 
 m.write(sys.argv[1], LEGEND, tile, height, "Turin_Italy.mp3", ["no mainbasepad 6"], ["no mainbasepad 1"],
         build=["peon_tank", "electric_car", "rocket_tank", "trike", "tank_buster", "engineer", "cobra_tank", "helicopter", "jet", "bomber"],
-        money=[10000, 0, 0, 15000])
+        money=[10000, 0, 0, 8000])

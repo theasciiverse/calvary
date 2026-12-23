@@ -463,6 +463,7 @@ impl Game {
         }
         self.sync_terrain();
         self.refill_at_base();
+        self.take_crates();
         self.last_blasts = std::mem::take(&mut self.world.blasts);
         for b in self.last_blasts.clone() {
             self.blast(b.x, b.y, b.power, b.snow);
@@ -532,6 +533,33 @@ impl Game {
                 me.hp = (me.hp + me.max_hp * 0.02).min(me.max_hp);
             }
         }
+    }
+
+    /// Driving over a crate takes what is in it, if there is room for it.
+    fn take_crates(&mut self) {
+        use crate::world::Cargo;
+        let Some(i) = self.world.player_tank.filter(|&i| self.world.entities[i].alive) else { return };
+        let t = &self.tank;
+        let (hp, max_hp) = (self.world.entities[i].hp, self.world.entities[i].max_hp);
+        let room = [
+            (max_hp - hp).ceil().max(0.0) as u32,
+            tank::ammo_max(t.rocket_weapon).saturating_sub(t.missiles),
+            tank::ammo_max(t.main_weapon).saturating_sub(t.main_ammo),
+            tank::ammo_max("chain_gun").saturating_sub(t.chain_ammo),
+            u32::MAX,
+        ];
+        let room = |c: Cargo| room[c as usize];
+        let Some(c) = self.world.take_crate(t.x, t.y, |c| room(c) > 0) else { return };
+        let n = c.amount().min(room(c));
+        match c {
+            Cargo::Armor => self.world.entities[i].hp = (hp + n as f32).min(max_hp),
+            Cargo::Rocket => self.tank.missiles += n,
+            Cargo::Shells => self.tank.main_ammo += n,
+            Cargo::Bullets => self.tank.chain_ammo += n,
+            Cargo::Money => self.world.money[0] += n as i32,
+        }
+        self.world.say(c.text(n));
+        self.world.sound(c.sound(), None, 0.8);
     }
 
     fn fire(&mut self, kind: ShotKind, weapon: &'static str, speed: f32, range: f32, spread: f32) {
@@ -661,4 +689,37 @@ fn open_ground(t: &Terrain, x: i32, y: i32, r: i32) -> bool {
             }
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{Cargo, Crate, CARGO};
+
+    /// Driving over a crate takes what there is room for, and no more.
+    #[test]
+    fn the_supertank_takes_what_it_has_room_for() {
+        let mut g = Game::new(0).unwrap();
+        let i = g.world.player_tank.unwrap();
+        let (x, y) = (g.tank.x, g.tank.y);
+        let full = (g.tank.main_ammo, g.tank.chain_ammo, g.tank.missiles, g.world.entities[i].hp);
+        for cargo in CARGO {
+            g.world.crates.push(Crate { x, y, cargo, left: 20.0 });
+        }
+        let money = g.world.money[0];
+        for _ in 0..5 {
+            g.take_crates();
+        }
+        // full up: only the money is any use
+        assert_eq!(g.world.crates.len(), 4);
+        assert_eq!(g.world.money[0], money + 1000);
+        (g.tank.main_ammo, g.tank.chain_ammo, g.tank.missiles) = (full.0 - 5, full.1 - 60, full.2 - 1);
+        g.world.entities[i].hp = full.3 - 80.0;
+        for _ in 0..5 {
+            g.take_crates();
+        }
+        assert!(g.world.crates.is_empty());
+        assert_eq!((g.tank.main_ammo, g.tank.chain_ammo, g.tank.missiles), (full.0, full.1 - 60 + Cargo::Bullets.amount(), full.2));
+        assert_eq!(g.world.entities[i].hp, full.3 - 30.0);
+    }
 }

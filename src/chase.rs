@@ -159,7 +159,7 @@ struct Stand<'a> {
     /// A money plane with a crate.
     loaded: bool,
     pal: sprites::Palette,
-    hit: bool,
+    tint: Tint,
     /// Times its kit's scale.
     size: f32,
 }
@@ -342,7 +342,7 @@ fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
         }
         _ => {}
     }
-    put(f, g, v, &parts, ground, eye_at[2], &s.pal, flash(s.hit));
+    put(f, g, v, &parts, ground, eye_at[2], &s.pal, s.tint);
     Some(place)
 }
 
@@ -728,7 +728,7 @@ fn scene(g: &Game, v: &View) -> Frame {
         let (half, tall) = model.map_or((half, tall), |m| (m.half().0.min(1.5), m.tall()));
         let (front, top) = if e.flash > 0.0 { (shade(front, 1.6), shade(top, 1.6)) } else { (front, top) };
         if model.is_some() {
-            draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank) || k.starts_with("giant_"), loaded: e.crates > 0, pal, hit: e.flash > 0.0, size });
+            draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank) || k.starts_with("giant_"), loaded: e.crates > 0, pal, tint: if e.shut_down() { Tint::Burnt } else { flash(e.flash > 0.0) }, size });
         } else if k == "nephilim" && alive {
             draw_giant(&mut f, g, v, e, &pal);
         } else if k == "reindeer" && alive {
@@ -760,6 +760,13 @@ fn scene(g: &Game, v: &View) -> Frame {
         }
     }
 
+    for c in &g.world.crates {
+        // turning where it lies, blinking before it goes
+        if c.left < 4.0 && (c.left * 4.0) as i32 % 2 == 0 {
+            continue;
+        }
+        draw_model(&mut f, g, v, &Stand { kind: c.cargo.model(), x: c.x, y: c.y, heading: c.left, turret: 0.0, lift: 0.45, rolls: false, loaded: false, pal: sprites::PLAYER, tint: Tint::Plain, size: 1.0 });
+    }
     for p in &g.debris.pieces {
         draw_piece(&mut f, g, v, p);
     }
@@ -771,7 +778,7 @@ fn scene(g: &Game, v: &View) -> Frame {
     let aim = t.aim();
     // (in first person only the barrel, running out ahead of the eye)
     let gone = g.world.player_tank.is_some_and(|i| !g.world.entities[i].alive);
-    let place = if v.first || gone { None } else { draw_model(&mut f, g, v, &Stand { kind: "stank", x: t.x, y: t.y, heading: t.heading, turret: t.turret, lift: 0.0, rolls: true, loaded: false, pal: sprites::PLAYER, hit, size: 1.0 }) };
+    let place = if v.first || gone { None } else { draw_model(&mut f, g, v, &Stand { kind: "stank", x: t.x, y: t.y, heading: t.heading, turret: t.turret, lift: 0.0, rolls: true, loaded: false, pal: sprites::PLAYER, tint: flash(hit), size: 1.0 }) };
     // a point on the gun, this far out from the turret's middle: it tilts
     // with the hull it sits on
     let gun = |d: f32| match &place {
@@ -1102,6 +1109,16 @@ mod tests {
         }
         for (k, kind) in ["peon_tank", "rocket_tank", "helicopter", "tank_buster", "engineer", "stank"].into_iter().enumerate() {
             g.debris.scatter(kind, (41.0 + k as f32 * 3.8, 59.0), 0.0, 0.6, false);
+        }
+        for (k, cargo) in crate::world::CARGO.into_iter().enumerate() {
+            g.world.crates.push(crate::world::Crate { x: 46.0 + k as f32 * 2.0, y: 73.0, cargo, left: 12.6 });
+        }
+        // working, and shut down
+        for (k, kind) in ["tower_electric", "tower_electric", "tower_missile", "tower_missile"].into_iter().enumerate() {
+            let mut e = crate::world::Entity::shown(kind, Class::Tower, Team::Enemy, 600.0);
+            (e.x, e.y) = (45.0 + k as f32 * 3.4, 65.5);
+            e.hp = if k % 2 == 1 { 1.0 } else { 600.0 };
+            g.world.entities.push(e);
         }
         for tick in 0..90 {
             g.step_particles();

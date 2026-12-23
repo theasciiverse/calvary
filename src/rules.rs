@@ -116,7 +116,7 @@ impl Cond {
     pub fn holds(&self, w: &World) -> bool {
         let owned = |p: u8| {
             let team = Team::from_player(p);
-            move |e: &crate::world::Entity| e.alive && e.team == team && e.class != Class::Prop
+            move |e: &crate::world::Entity| e.in_service() && e.team == team && e.class != Class::Prop
         };
         match self {
             Cond::NoUnits(p) => !w.entities.iter().any(owned(*p)),
@@ -126,7 +126,7 @@ impl Cond {
             }
             Cond::Own(kind, p, n) => {
                 let team = Team::from_player(*p);
-                w.entities.iter().filter(|e| e.alive && e.team == team && e.kind == *kind).count() >= *n
+                w.entities.iter().filter(|e| e.in_service() && e.team == team && e.kind == *kind).count() >= *n
             }
             Cond::Time(secs) => w.elapsed() >= *secs,
             Cond::Hold { secs, .. } => w.held_for(self) >= *secs,
@@ -136,7 +136,7 @@ impl Cond {
             }
             Cond::Lost { player, kind, n } => {
                 let team = Team::from_player(*player);
-                w.entities.iter().filter(|e| !e.alive && e.team == team && e.kind == *kind).count() >= *n
+                w.entities.iter().filter(|e| !e.in_service() && e.team == team && e.kind == *kind).count() >= *n
             }
             Cond::Harm { player, n } => w.holy_hits[Team::from_player(*player).index()] >= *n,
         }
