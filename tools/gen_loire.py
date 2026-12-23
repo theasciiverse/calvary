@@ -29,14 +29,14 @@ def at_gate(x, y):
 
 roads = Roads()
 for n, x, y in [("camp", 58.5, 84.5), ("sw", 40.5, 76.5), ("bw", BRIDGES[0], 64.5), ("nw", 44.5, 54.5), ("sg", 62.5, 50.5), ("court", 62.5, 42.5),
-                ("se", 82.5, 78.5), ("be", BRIDGES[1], 66.5), ("ne", 88.5, 46.5), ("eg", 76.5, 36.5), ("keep", 66.5, 36.5)]:
+                ("se", 82.5, 78.5), ("bs", BRIDGES[1], 73.5), ("be", BRIDGES[1], 66.5), ("ne", 88.5, 46.5), ("eg", 76.5, 36.5), ("keep", 66.5, 36.5)]:
     roads.node(n, x, y)
 # ours: over the west bridge to the south gate, or the east bridge to the east gate
 roads.ours("camp", "sw", "bw", "nw", "sg", "court")
-roads.ours("camp", "se", "be", "ne", "eg", "keep")
+roads.ours("camp", "se", "bs", "be", "ne", "eg", "keep")
 # the Order's sorties from the courtyard, out by either gate
 roads.link("W", "court", "sg", "nw", "bw", "sw", "camp")
-roads.link("W", "keep", "eg", "ne", "be", "se", "camp")
+roads.link("W", "keep", "eg", "ne", "be", "bs", "se", "camp")
 
 m = Map("loire", W, H)
 LEGEND = [

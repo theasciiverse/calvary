@@ -23,14 +23,14 @@ use crate::game::{Game, View};
 use crate::level::{check_sum32, Level, ObjectRec, TileInfo};
 use crate::render;
 use crate::terrain;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::DefaultTerminal;
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tool {
@@ -199,11 +199,13 @@ pub struct Editor {
     /// Last path node of the chain being drawn.
     chain: Option<usize>,
     flatten_to: Option<u8>,
-    undo: Vec<Level>,
+    undo: Vec<(Level, Option<String>)>,
     dirty: bool,
     rebuild: bool,
     applying: bool,
     stroke_started: bool,
+    /// When Space last came in: held down it repeats, and that is one stroke.
+    last_space: Option<Instant>,
     message: String,
     quit_armed: bool,
     road: usize,
@@ -254,7 +256,8 @@ impl Editor {
             rebuild: false,
             applying: false,
             stroke_started: false,
-            message: "1-8 tools, Space or click to apply, I map rules, F5 play, F2 save, Esc quit".into(),
+            last_space: None,
+            message: "1-9 tools, Space or click to apply, I map rules, F5 play, F2 save, Esc quit".into(),
             quit_armed: false,
             road: 0,
             prompt: None,
@@ -297,8 +300,31 @@ impl Editor {
         (!p.is_empty()).then(|| p[self.tile_pick % p.len()].clone())
     }
 
+    /// Keep `name` picked when the "used" palette has changed under it.
+    fn keep_tile(&mut self, name: Option<String>) {
+        if let Some(k) = name.and_then(|n| self.palette().iter().position(|p| *p == n)) {
+            self.tile_pick = k;
+        }
+    }
+
+    /// Back one step: the map and its music.
+    fn undo_step(&mut self) {
+        let Some((level, music)) = self.undo.pop() else {
+            self.message = "nothing to undo".into();
+            return;
+        };
+        let tile = self.current_tile();
+        (self.level, self.music) = (level, music);
+        self.keep_tile(tile);
+        // both are object numbers, which may mean something else now
+        (self.chain, self.linking) = (None, None);
+        self.dirty = true;
+        self.rebuild = true;
+        self.message = "undone".into();
+    }
+
     fn snapshot(&mut self) {
-        self.undo.push(self.level.clone());
+        self.undo.push((self.level.clone(), self.music.clone()));
         if self.undo.len() > 40 {
             self.undo.remove(0);
         }
@@ -525,6 +551,7 @@ impl Editor {
                         }
                     }
                 }
+                self.keep_tile(Some(name));
             }
             Tool::Place => {
                 if self.stroke_started && self.applying_repeat() {
@@ -635,13 +662,24 @@ impl Editor {
         self.rebuild = true;
     }
 
+    /// Space: a new stroke, or more of the one under way while it is held
+    /// (terminals without release events only send it again and again).
+    fn space(&mut self, repeat: bool, now: Instant) {
+        let held = repeat || self.last_space.is_some_and(|t| now.duration_since(t) < Duration::from_millis(120));
+        self.last_space = Some(now);
+        self.stroke_started = held && self.stroke_started;
+        let was = std::mem::replace(&mut self.applying, held);
+        self.apply();
+        self.applying = was;
+    }
+
     /// One-shot tools act once per press, not every frame while held.
     fn applying_repeat(&self) -> bool {
         self.applying
     }
 
     fn save(&mut self) {
-        match cmap::export(&self.level, &self.name, self.music.as_deref(), terrain::tile_name_for).and_then(|t| std::fs::write(&self.path, t).map_err(|e| e.to_string())) {
+        match cmap::export(&self.level, &self.name, self.music.as_deref(), terrain::tile_name_for).and_then(|t| crate::settings::write_file(std::path::Path::new(&self.path), t.as_bytes()).map_err(|e| e.to_string())) {
             Ok(()) => {
                 self.dirty = false;
                 self.message = format!("saved {}", self.path);
@@ -719,7 +757,7 @@ fn field_help(f: Field) -> &'static str {
     match f {
         Field::Win | Field::Lose => "conditions split by ;  e.g. no mainbasepad 2; hold 1 50 40 4 90   (empty: the default)",
         Field::Build => "units split by ,  e.g. peon_tank, bridger   (empty: everything)",
-        Field::Money => "players 1 2 5 [6]  e.g. 10000 5000 5000   (empty: 10000 each)",
+        Field::Money => "players 1 2 5 [6 [7]]  e.g. 10000 5000 5000   (empty: 10000 each)",
         Field::Music => "a track, e.g. Al_Basrah.mp3   (empty: none)",
         Field::Night => "yes: fought at night   (empty: by day)",
     }
@@ -765,7 +803,14 @@ impl Editor {
                 } else {
                     lose = list(text, ';');
                 }
-                self.level.rules = crate::rules::Rules::parse(&win, &lose)?;
+                let rules = crate::rules::Rules::parse(&win, &lose)?;
+                // a condition on a thing there is no such thing as is true
+                // (or false) for ever
+                let known = |k: &str| OBJECT_KINDS.contains(&k) || crate::balance::unit(k).is_some() || self.level.objects.iter().any(|o| o.kind == k);
+                if let Some(k) = rules.win.iter().chain(&rules.lose).filter_map(|c| c.kind()).find(|k| !known(k)) {
+                    return Err(format!("there is no {k:?}"));
+                }
+                self.level.rules = rules;
             }
             Field::Build => {
                 let units = list(text, ',');
@@ -814,11 +859,16 @@ impl Editor {
                 return;
             }
             KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => {
+                let changed = text.trim() != self.field_text(FIELDS[f].0);
                 self.snapshot();
                 match self.set_field(FIELDS[f].0, &text) {
                     Ok(()) => {
-                        self.dirty = true;
-                        self.rebuild = true;
+                        if changed {
+                            self.dirty = true;
+                            self.rebuild = true;
+                        } else {
+                            self.undo.pop();
+                        }
                         self.message.clear();
                         if code == KeyCode::Enter {
                             self.message = format!("{} set", FIELDS[f].1);
@@ -889,7 +939,7 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
             Event::Key(k) if k.kind != KeyEventKind::Release => {
                 let step = if ed.game.view == View::Strategy { 3.0 } else { 1.0 };
                 match k.code {
-                    KeyCode::Esc => {
+                    KeyCode::Esc | KeyCode::Char('c') if k.code == KeyCode::Esc || k.modifiers.contains(KeyModifiers::CONTROL) => {
                         if !ed.dirty || ed.quit_armed {
                             return Ok(Exit::Quit);
                         }
@@ -907,6 +957,7 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                         let at = (k.code == KeyCode::F(6)).then_some(ed.cursor);
                         ed.chain = None;
                         ed.applying = false;
+                        ed.quit_armed = false;
                         return Ok(Exit::Play(Box::new(ed), at));
                     }
                     KeyCode::Char('i') => {
@@ -927,8 +978,7 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                     KeyCode::Up | KeyCode::Char('w') => ed.cursor.1 = (ed.cursor.1 - step).max(0.0),
                     KeyCode::Down | KeyCode::Char('s') => ed.cursor.1 = (ed.cursor.1 + step).min(ed.level.height as f32),
                     KeyCode::Char(' ') => {
-                        ed.stroke_started = false;
-                        ed.apply();
+                        ed.space(k.kind == KeyEventKind::Repeat, Instant::now());
                     }
                     KeyCode::Char('[') => ed.brush = (ed.brush - 1.0).max(0.0),
                     KeyCode::Char(']') => ed.brush = (ed.brush + 1.0).min(12.0),
@@ -975,16 +1025,7 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
                         let d = if k.code == KeyCode::Char('R') { -1.0 } else { 1.0 };
                         ed.turn(d);
                     }
-                    KeyCode::Char('u') => match ed.undo.pop() {
-                        Some(l) => {
-                            ed.level = l;
-                            ed.chain = None;
-                            ed.dirty = true;
-                            ed.rebuild = true;
-                            ed.message = "undone".into();
-                        }
-                        None => ed.message = "nothing to undo".into(),
-                    },
+                    KeyCode::Char('u') => ed.undo_step(),
                     KeyCode::Tab => ed.game.toggle_view(),
                     KeyCode::Char('+') | KeyCode::Char('=') => ed.game.zoom_by(1),
                     KeyCode::Char('-') => ed.game.zoom_by(-1),
@@ -994,11 +1035,12 @@ pub fn run(terminal: &mut DefaultTerminal, mut ed: Editor) -> io::Result<Exit> {
             }
             Event::Mouse(m) => {
                 let size: Rect = terminal.size()?.into();
-                if let Some((x, y, _)) = render::screen_to_map(&ed.game, size, m.column, m.row) {
+                let on_map = render::screen_to_map(&ed.game, size, m.column, m.row);
+                if let Some((x, y, _)) = on_map {
                     ed.cursor = (x.clamp(0.0, ed.level.width as f32), y.clamp(0.0, ed.level.height as f32));
                 }
                 match m.kind {
-                    MouseEventKind::Down(MouseButton::Left) => {
+                    MouseEventKind::Down(MouseButton::Left) if on_map.is_some() => {
                         ed.stroke_started = false;
                         ed.apply();
                         ed.applying = true;
@@ -1110,7 +1152,7 @@ mod tests {
         assert!(ed.dirty);
         // and undo puts it back
         if let Some(l) = ed.undo.pop() {
-            ed.level = l;
+            ed.level = l.0;
         }
         assert_eq!(compass(ed.level.objects.last().unwrap().theta), "east");
     }
@@ -1187,7 +1229,7 @@ mod tests {
         assert_eq!(ed2.level.tiles[ed2.level.cell_tiles[2 * 5 + 2] as usize].flags, 0);
         // and it undoes in one step
         if let Some(l) = ed2.undo.pop() {
-            ed2.level = l;
+            ed2.level = l.0;
         }
         assert_eq!(terrain::tile_name_for(&ed2.level.tiles[ed2.level.cell_tiles[2 * 5 + 2] as usize]).unwrap(), "grassfull");
     }
@@ -1249,5 +1291,64 @@ mod tests {
         assert_eq!(back.money, Some([9000, 4000, 3000, crate::world::START_MONEY, crate::world::START_MONEY]));
         assert_eq!(music.as_deref(), Some("Greece.mp3"));
         assert_eq!(back.objects[0].links_r, vec![1]);
+    }
+
+    #[test]
+    fn undo_lets_go_of_the_pad_being_tied_and_restores_the_music() {
+        let mut ed = Editor::new("unused.cmap", Editor::blank(20, 12, "grassfull"), "t".into(), None);
+        ed.tool = Tool::Place;
+        for (x, kind) in [(4.0, "bank"), (10.0, "takeover_pad")] {
+            ed.object_pick = OBJECT_KINDS.iter().position(|&k| k == kind).unwrap();
+            ed.cursor = (x, 5.0);
+            ed.stroke_started = false;
+            ed.apply();
+        }
+        ed.link();
+        assert_eq!(ed.linking, Some(1));
+        ed.undo_step();
+        ed.cursor = (4.0, 5.0);
+        ed.link();
+        assert_eq!((ed.linking, ed.level.objects.len()), (None, 1));
+        ed.snapshot();
+        ed.set_field(Field::Music, "Greece.mp3").unwrap();
+        ed.undo_step();
+        assert_eq!(ed.music, None);
+    }
+
+    #[test]
+    fn space_held_down_is_one_stroke() {
+        let mut ed = Editor::new("unused.cmap", Editor::blank(20, 12, "grassfull"), "t".into(), None);
+        ed.tool = Tool::Place;
+        ed.cursor = (5.0, 5.0);
+        let t0 = Instant::now();
+        // the first repeat comes after the system's delay, the rest quickly
+        for k in 0..30u64 {
+            ed.space(k > 0, t0 + Duration::from_millis(if k == 0 { 0 } else { 400 + k * 33 }));
+        }
+        assert_eq!((ed.level.objects.len(), ed.undo.len()), (1, 1));
+        ed.space(false, t0 + Duration::from_secs(9));
+        assert_eq!((ed.level.objects.len(), ed.undo.len()), (2, 2));
+    }
+
+    #[test]
+    fn painting_the_last_of_a_tile_away_does_not_change_the_brush() {
+        let mut ed = Editor::new("unused.cmap", Editor::blank(12, 12, "grassfull"), "t".into(), None);
+        let (snow, rubble) = (ed.tile_id("snow1", 0), ed.tile_id("snow_rubble", 0));
+        ed.level.cell_tiles.fill(snow);
+        ed.level.cell_tiles[0] = 1;
+        ed.level.cell_tiles[143] = rubble;
+        ed.tool = Tool::Paint;
+        ed.brush = 0.5;
+        ed.tile_pick = ed.palette().iter().position(|n| n == "snow1").unwrap();
+        ed.cursor = (0.5, 0.5);
+        ed.apply();
+        assert_eq!(ed.current_tile().as_deref(), Some("snow1"));
+    }
+
+    #[test]
+    fn a_rule_about_nothing_there_is_gets_refused() {
+        let mut ed = Editor::new("unused.cmap", Editor::blank(12, 12, "grassfull"), "t".into(), None);
+        assert!(ed.set_field(Field::Win, "no mainbasepd 2").is_err());
+        assert!(ed.set_field(Field::Win, "no mainbasepad 2; lost 2 car 3").is_ok());
     }
 }

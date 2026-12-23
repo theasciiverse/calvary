@@ -8,6 +8,24 @@ fn path() -> Option<std::path::PathBuf> {
     directories::ProjectDirs::from("", "", "calvary").map(|d| d.data_dir().join("settings.txt"))
 }
 
+/// Write a file so that a crash or a full disk on the way leaves the old one
+/// whole: to a file beside it first, then renamed over it. Makes the folder.
+pub fn write_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    // through a symbolic link, not over it
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.part", std::process::id()));
+    let part = path.with_file_name(name);
+    let done = std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, &path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
+}
+
 /// The saved value of `key`, if any.
 pub fn get(key: &str) -> Option<String> {
     let text = std::fs::read_to_string(path()?).ok()?;
@@ -17,17 +35,14 @@ pub fn get(key: &str) -> Option<String> {
 /// Save `key = value`, keeping every other line as it was.
 pub fn put(key: &str, value: &str) {
     let Some(path) = path() else { return };
-    let mut lines: Vec<String> = std::fs::read_to_string(&path)
-        .unwrap_or_default()
+    let old = std::fs::read(&path).unwrap_or_default();
+    let mut lines: Vec<String> = String::from_utf8_lossy(&old)
         .lines()
         .filter(|l| l.split_once('=').is_none_or(|(k, _)| k.trim() != key))
         .map(str::to_string)
         .collect();
     lines.push(format!("{key} = {value}"));
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(&path, lines.join("\n") + "\n") {
+    if let Err(e) = write_file(&path, (lines.join("\n") + "\n").as_bytes()) {
         log::warn!("settings not saved: {e}");
     }
 }
@@ -134,5 +149,16 @@ mod tests {
             assert_eq!(s.next().prev(), s);
         }
         assert_eq!(Speed::Faster.next(), Speed::Normal);
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole_and_its_folder_made() {
+        let dir = std::env::temp_dir().join(format!("calvary-write-test-{}", std::process::id()));
+        let file = dir.join("deep").join("map.cmap");
+        super::write_file(&file, b"one").unwrap();
+        super::write_file(&file, b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(dir.join("deep")).unwrap().count(), 1, "nothing left over beside it");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

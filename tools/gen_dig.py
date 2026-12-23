@@ -40,12 +40,13 @@ def open_ground(x, y):
 roads = Roads()
 for k, (x, y) in enumerate(TRENCH):
     roads.node(f"t{k}", x + 0.5, y + 0.5)
-for n, x, y in [("camp", 60.5, 90.5), ("eu", 60.5, 10.5), ("w1", 20.5, 30.5), ("w2", 16.5, 70.5), ("e1", 100.5, 30.5), ("e2", 104.5, 72.5)]:
+for n, x, y in [("camp", 60.5, 90.5), ("eu", 60.5, 10.5), ("w1", 20.5, 30.5), ("w2", 16.5, 70.5), ("e1", 100.5, 30.5), ("e2", 104.5, 72.5),
+                ("w0", 34.5, 10.5), ("e0", 86.5, 10.5)]:   # round the shoulders of the hill
     roads.node(n, x, y)
 roads.link("A", "camp", *[f"t{k}" for k in range(len(TRENCH))])
-roads.link("W", "eu", "w1", "w2", "camp")
-roads.link("W", "eu", "e1", "e2", "camp")
-roads.link("A", "camp", "w2", "w1", "eu")
+roads.link("W", "eu", "w0", "w1", "w2", "camp")
+roads.link("W", "eu", "e0", "e1", "e2", "camp")
+roads.link("A", "camp", "w2", "w1", "w0", "eu")
 
 m = Map("dig", W, H)
 LEGEND = [

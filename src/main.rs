@@ -94,6 +94,12 @@ fn main() -> io::Result<()> {
         if std::path::Path::new(&path).exists() {
             return Err(io::Error::other(format!("{path} exists; open it with --edit")));
         }
+        if !(4..=1000).contains(&w) || !(4..=1000).contains(&h) {
+            return Err(io::Error::other("a map is 4 to 1000 cells wide and high"));
+        }
+        if !terrain::tile_names().iter().any(|n| n == tile) {
+            return Err(io::Error::other(format!("no tile called {tile}; try grassfull, snow1, seawaterfull2")));
+        }
         Some(editor::Editor::new(&path, editor::Editor::blank(w, h, tile), name.clone(), None))
     } else {
         None
@@ -102,17 +108,7 @@ fn main() -> io::Result<()> {
         // F5 in the editor plays the map: the battle needs sound and input
         // like any other, so both are opened up front
         let mut audio = audio::Audio::new(args.iter().any(|a| a == "--mute"));
-        let mut terminal = ratatui::init();
-        let kitty = supports_keyboard_enhancement().unwrap_or(false);
-        if kitty {
-            let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES;
-            execute!(io::stdout(), PushKeyboardEnhancementFlags(flags))?;
-        }
-        execute!(io::stdout(), EnableMouseCapture)?;
-        let mut input = Input::new(kitty);
-        input.open_pad();
+        let (mut terminal, mut input) = open_terminal()?;
         let result = loop {
             match editor::run(&mut terminal, ed) {
                 Ok(editor::Exit::Quit) => break Ok(()),
@@ -133,11 +129,7 @@ fn main() -> io::Result<()> {
                 Err(e) => break Err(e),
             }
         };
-        let _ = execute!(io::stdout(), DisableMouseCapture);
-        if kitty {
-            let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
-        }
-        ratatui::restore();
+        close_terminal();
         return result;
     }
     // `--film FILE`: watch a recorded film
@@ -166,19 +158,7 @@ fn main() -> io::Result<()> {
     // open audio before the alternate screen, so any ALSA chatter lands above it
     let mut audio = audio::Audio::new(args.iter().any(|a| a == "--mute"));
     log::info!("audio available {} muted {}", audio.available(), audio.muted);
-    let mut terminal = ratatui::init();
-    let kitty = supports_keyboard_enhancement().unwrap_or(false);
-    if kitty {
-        let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-            | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-            | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES;
-        execute!(io::stdout(), PushKeyboardEnhancementFlags(flags))?;
-    }
-    log::info!("start kitty_keyboard={kitty}");
-    // clicks switch routes at junctions, like the original's strategy mode
-    execute!(io::stdout(), EnableMouseCapture)?;
-    let mut input = Input::new(kitty);
-    input.open_pad();
+    let (mut terminal, mut input) = open_terminal()?;
     // a level, map or position on the command line starts that battle
     // directly; otherwise the title, and back to it after each battle
     let direct = map.is_some() || at.is_some() || args.iter().any(|a| LEVELS.iter().any(|l| l.name == *a));
@@ -197,7 +177,8 @@ fn main() -> io::Result<()> {
                 Ok(title::Choice::Level(i)) => run(&mut terminal, &mut audio, &mut input, i, None, None, Mode::Battle).map(|_| ()),
                 Ok(title::Choice::Map(path)) => match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| cmap::parse(&t)) {
                     Ok(m) => run(&mut terminal, &mut audio, &mut input, 0, Some(m), None, Mode::Battle).map(|_| ()),
-                    Err(e) => Err(io::Error::other(format!("{path}: {e}"))),
+                    // a map that does not read is no reason to leave
+                    Err(e) => notice(&mut terminal, &format!("{path} cannot be played: {e}")),
                 },
                 Ok(title::Choice::Quit) => break Ok(()),
                 Err(e) => break Err(e),
@@ -209,12 +190,66 @@ fn main() -> io::Result<()> {
             input.escape = false;
         }
     };
-    let _ = execute!(io::stdout(), DisableMouseCapture);
+    close_terminal();
+    result
+}
+
+/// Whether the terminal took the kitty keyboard flags, for putting it back.
+static KITTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The screen, exact keys where the terminal has them, the mouse and the pad.
+/// A panic puts all of it back too, so the shell gets a sane terminal and
+/// the message.
+fn open_terminal() -> io::Result<(DefaultTerminal, Input)> {
+    let terminal = ratatui::init();
+    let kitty = supports_keyboard_enhancement().unwrap_or(false);
     if kitty {
+        // (the alternate keys carry what Shift makes of a key on the
+        // player's own layout: without them `?` and `_` never arrive)
+        let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+            | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+            | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+            | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES;
+        execute!(io::stdout(), PushKeyboardEnhancementFlags(flags))?;
+        KITTY.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    log::info!("start kitty_keyboard={kitty}");
+    // clicks switch routes at junctions, like the original's strategy mode
+    execute!(io::stdout(), EnableMouseCapture)?;
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        release_terminal();
+        hook(info);
+    }));
+    // (the Windows console always says when a key is let go)
+    let mut input = Input::new(kitty || cfg!(windows));
+    input.open_pad();
+    Ok((terminal, input))
+}
+
+fn release_terminal() {
+    let _ = execute!(io::stdout(), DisableMouseCapture);
+    if KITTY.swap(false, std::sync::atomic::Ordering::Relaxed) {
         let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
     }
+}
+
+fn close_terminal() {
+    release_terminal();
     ratatui::restore();
-    result
+}
+
+/// One message on an empty screen, until a key or click.
+fn notice(terminal: &mut DefaultTerminal, text: &str) -> io::Result<()> {
+    use ratatui::widgets::{Paragraph, Wrap};
+    loop {
+        terminal.draw(|f| f.render_widget(Paragraph::new(format!("{text}\n\nAny key: back to the title")).wrap(Wrap { trim: false }), f.area()))?;
+        match event::read()? {
+            Event::Key(k) if k.kind == event::KeyEventKind::Press && !matches!(k.code, event::KeyCode::Modifier(_)) => return Ok(()),
+            Event::Mouse(m) if matches!(m.kind, MouseEventKind::Down(_)) => return Ok(()),
+            _ => {}
+        }
+    }
 }
 
 /// The campaign from mission `index`: briefing, battle, the result screen,
@@ -232,13 +267,15 @@ fn play_campaign(terminal: &mut DefaultTerminal, audio: &mut audio::Audio, input
             let (outcome, verdict) = run(terminal, audio, input, 0, Some(map), None, Mode::Campaign)?;
             input.quit = false;
             input.escape = false;
+            let won = outcome == world::Outcome::Won;
+            // before anything else: a won mission counts even when the player
+            // leaves with Ctrl+C
+            if won {
+                campaign::unlock_after(index);
+            }
             if outcome == world::Outcome::Playing || input.exit_app {
                 // left mid-battle
                 return Ok(false);
-            }
-            let won = outcome == world::Outcome::Won;
-            if won {
-                campaign::unlock_after(index);
             }
             audio.play_music(if won { "Splash_Screen_Opus.mp3" } else { "Norway_Nephelim_Battle.mp3" });
             if campaign::result(terminal, input, index, won, &verdict)? == campaign::Pick::Back || input.exit_app {
@@ -274,11 +311,12 @@ fn run(
     audio: &mut audio::Audio,
     input: &mut Input,
     start: usize,
-    map: Option<(level::Level, String, Option<String>)>,
+    mut map: Option<(level::Level, String, Option<String>)>,
     at: Option<(f32, f32)>,
     mode: Mode,
 ) -> io::Result<(world::Outcome, String)> {
     let campaign = mode == Mode::Campaign;
+    input.reset();
     let mut game = match &map {
         Some((level, name, music)) => {
             audio.play_music(music.as_deref().unwrap_or(audio::track_for_level(name)));
@@ -302,10 +340,10 @@ fn run(
     let mut decided: Option<Instant> = None;
     // F12 records a film of the battle (see `film.rs`)
     let mut recorder: Option<film::Recorder> = None;
-    let save_film = |rec: film::Recorder, game: &mut Game| {
+    let save_film = |rec: film::Recorder, map: Option<&str>, game: &mut Game| {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let name = match &map {
-            Some((_, name, _)) => name.clone(),
+        let name = match map {
+            Some(name) => name.to_string(),
             None => LEVELS[game.level_index].name.to_string(),
         };
         let path = std::path::PathBuf::from(format!("films/{name}-{secs}.cfilm"));
@@ -384,6 +422,8 @@ fn run(
         }
         if std::mem::take(&mut input.toggle_help) {
             game.help = !game.help;
+            // a button let go while the help is up goes unseen
+            (input.mouse_main, input.mouse_chain, game.drag) = (false, false, None);
             log::info!("help {}", game.help);
         }
         if std::mem::take(&mut input.escape) {
@@ -455,10 +495,11 @@ fn run(
             let n = LEVELS.len() as i32;
             let i = (game.level_index as i32 + std::mem::take(&mut input.level_step)).rem_euclid(n) as usize;
             if let Some(rec) = recorder.take() {
-                save_film(rec, &mut game);
+                save_film(rec, map.as_ref().map(|m| m.1.as_str()), &mut game);
             }
             let (view, help, zoom) = (game.view, game.help, game.zoom);
             game = Game::new(i).map_err(io::Error::other)?;
+            map = None;
             audio.play_music(audio::track_for_level(LEVELS[i].name));
             game.view = view;
             game.help = help;
@@ -489,7 +530,7 @@ fn run(
         }
         if std::mem::take(&mut input.toggle_film) {
             match recorder.take() {
-                Some(rec) => save_film(rec, &mut game),
+                Some(rec) => save_film(rec, map.as_ref().map(|m| m.1.as_str()), &mut game),
                 None => {
                     let cmap = map.as_ref().and_then(|(level, name, music)| cmap::export(level, name, music.as_deref(), terrain::tile_name_for).ok());
                     recorder = Some(film::Recorder::new(&game, cmap.as_deref()));
@@ -515,8 +556,9 @@ fn run(
             game.world.say(format!("Picture: {}", p.label()));
         }
         if std::mem::take(&mut input.toggle_sound) {
+            let was = audio.muted;
             audio.toggle_mute();
-            game.world.say(if audio.muted { "Sound off" } else { "Sound on" });
+            game.world.say(if !audio.muted { "Sound on" } else if was { "No sound device" } else { "Sound off" });
         }
         let (lx, ly) = (game.tank.x, game.tank.y);
         for s in std::mem::take(&mut game.world.sounds) {
@@ -536,7 +578,7 @@ fn run(
     }
     // leaving the battle ends a recording too
     if let Some(rec) = recorder.take() {
-        save_film(rec, &mut game);
+        save_film(rec, map.as_ref().map(|m| m.1.as_str()), &mut game);
     }
     Ok((game.world.outcome, game.world.verdict.clone()))
 }
@@ -641,7 +683,7 @@ fn on_mouse(game: &mut Game, input: &mut Input, size: ratatui::layout::Rect, m: 
             let Some((x, y, reach)) = render::screen_to_map(game, size, here.0, here.1) else { return };
             if let Some(u) = game.world.player_unit_at(x, y, reach.max(0.8)) {
                 game.select(vec![u]);
-            } else if game.world.switch_junction(x, y, reach).is_none() && !game.selected.is_empty() {
+            } else if (game.world.fogged(x, y) || game.world.switch_junction(x, y, reach).is_none()) && !game.selected.is_empty() {
                 game.selected.clear();
                 game.world.say("Selection cleared");
             }
@@ -654,7 +696,7 @@ fn on_mouse(game: &mut Game, input: &mut Input, size: ratatui::layout::Rect, m: 
                 return;
             }
             let Some((x, y, reach)) = render::screen_to_map(game, size, here.0, here.1) else { return };
-            match game.world.enemy_at(x, y, reach.max(0.6)) {
+            match game.world.enemy_at(x, y, reach.max(0.6), game.view == game::View::Strategy) {
                 Some(t) => game.command(world::Command::Attack(t)),
                 None => game.command(world::Command::Move(x, y)),
             }

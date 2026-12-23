@@ -71,9 +71,9 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
 - J switches the route at the nearest junction; U selects nearby units, G
   rallies them, X holds, R sends them back onto the road, Z deselects
 - Tab map, M follow view and first person, L follow camera after the
-  turret, + and - zoom, C centre the turret
+  turret, + and - zoom, C center the turret
 - F1 help, F3 game speed, F7 picture, F8 sound, F9 next music track, F12 records a film,
-  Esc back
+  [ ] previous and next bundled level, Esc back
 - Gamepad: left stick drives, right stick aims (click to lock), RT gun,
   LT machine gun, X rockets, d-pad and A build, Y map, Start help
 

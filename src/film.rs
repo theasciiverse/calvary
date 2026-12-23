@@ -18,6 +18,7 @@
 //! s X Y Z ...                    shots in flight
 //! b X Y ...                      bolts in flight
 //! x X Y POWER                    an explosion
+//! i CELL LEFT                    sea ice cracked (0 to 1 left) or broken (0)
 //! ```
 //!
 //! Positions and angles are rounded to 0.01, which also makes the
@@ -130,6 +131,11 @@ impl Recorder {
             // powder snow is written as a negative power
             let _ = writeln!(self.text, "x {} {} {}", q(b.x), q(b.y), q(if b.snow { -b.power } else { b.power }));
         }
+        // a film started mid-battle opens with the ice as it is by then
+        let ice = if self.ticks == 0 { g.world.broken_so_far() } else { g.last_ice.clone() };
+        for (i, left) in ice {
+            let _ = writeln!(self.text, "i {i} {}", if left > 0.0 { q(left.max(0.01)) } else { "0".into() });
+        }
         self.ticks += 1;
     }
 
@@ -157,6 +163,7 @@ struct Tick {
     shots: Vec<(f32, f32, f32)>,
     bolts: Vec<(f32, f32)>,
     blasts: Vec<(f32, f32, f32)>,
+    ice: Vec<(usize, f32)>,
 }
 
 /// A loaded film, ready to play into a `Game`.
@@ -233,11 +240,30 @@ impl Film {
                         ticks.last_mut().unwrap().blasts.push((v[0], v[1], v[2]));
                     }
                 }
+                "i" => {
+                    let v = nums(it);
+                    if v.len() >= 2 {
+                        ticks.last_mut().unwrap().ice.push((v[0] as usize, v[1]));
+                    }
+                }
                 _ => {}
             }
         }
         if ticks.is_empty() {
             return Err("empty film".into());
+        }
+        // entities come one after another; nothing may speak of one there is not
+        let mut n = 0;
+        for t in &ticks {
+            for d in &t.defs {
+                if d.0 > n {
+                    return Err(format!("entity {} before {n}", d.0));
+                }
+                n = n.max(d.0 + 1);
+            }
+            if t.player.is_some_and(|p| p >= n) || t.states.iter().any(|s| s.0 >= n) {
+                return Err("a record for an entity that is not there".into());
+            }
         }
         Ok(Film { ticks, level })
     }
@@ -300,6 +326,8 @@ impl Film {
         for &(x, y, power) in &t.blasts {
             g.blast(x, y, power.abs(), power < 0.0);
         }
+        g.world.ice_hits.extend(t.ice.iter().copied().filter(|&(i, _)| i < g.terrain.w * g.terrain.h));
+        g.sync_terrain();
         g.step_particles();
     }
 }
@@ -375,5 +403,34 @@ mod tests {
         }
         let last = frames.last().unwrap();
         assert!(last.iter().any(|g| !g.0 && g.1.up == 1.0) && last.iter().any(|g| g.0), "one is up, others sleep");
+    }
+
+    #[test]
+    fn films_show_ice_break_and_refuse_records_of_nothing() {
+        let (level, name, _) = crate::cmap::parse(crate::campaign::MISSIONS[28].map).unwrap();
+        let mut g = Game::from_level(&name, &level);
+        let water = |g: &Game| (0..g.terrain.h).flat_map(|y| (0..g.terrain.w).map(move |x| (x, y))).filter(|&(x, y)| g.terrain.cell(x, y).water).count();
+        let whole = water(&g);
+        let (i, _) = (0..g.terrain.w * g.terrain.h).map(|i| (i, g.world.ice_at(i))).find(|c| c.1 > 0.0).unwrap();
+        let mut rec = Recorder::new(&g, Some(crate::campaign::MISSIONS[28].map));
+        rec.capture(&g);
+        g.world.ice_hits.push((i, 0.0));
+        g.sync_terrain();
+        rec.capture(&g);
+        assert_eq!(water(&g), whole + 1);
+        let zip = |text: &str| {
+            let mut z = GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            z.write_all(text.as_bytes()).unwrap();
+            z.finish().unwrap()
+        };
+        let film = Film::parse(&zip(&rec.text)).unwrap();
+        let mut p = film.stage().unwrap();
+        film.apply(0, &mut p);
+        assert_eq!(water(&p), whole);
+        film.apply(1, &mut p);
+        assert_eq!(water(&p), whole + 1);
+        for bad in ["t 0 0 1 1 0 0 0 7", "t 0 0 1 1 0 0 0 -1\nn 900000000 stank stank p 1", "t 0 0 1 1 0 0 0 -1\ne 3 1 1 0 0 1 1 0"] {
+            assert!(Film::parse(&zip(&format!("calvary-film 1\nlevel test\n{bad}\n"))).is_err(), "{bad}");
+        }
     }
 }

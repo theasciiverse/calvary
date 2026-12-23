@@ -744,7 +744,8 @@ fn scene(g: &Game, v: &View) -> Frame {
         // a health bar over anything hurt
         if alive && e.class != Class::Prop && e.hp < e.max_hp && e.team != Team::Scenery {
             let ground = g.terrain.height(e.x, e.y) * RELIEF + lift + tall + 0.4;
-            if let Some((sx, sy, z)) = project(e.x, e.y, ground) {
+            // (off the top of the view there is no bar)
+            if let Some((sx, sy, z)) = project(e.x, e.y, ground).filter(|p| p.1 >= 0.0) {
                 let hw = (half * focal / z).max(2.0 * sf);
                 let kf = (e.hp / e.max_hp).clamp(0.0, 1.0);
                 let c = if kf > 0.5 { (90, 220, 110) } else if kf > 0.25 { (255, 180, 40) } else { (235, 70, 55) };
@@ -829,6 +830,19 @@ fn scene(g: &Game, v: &View) -> Frame {
         }
     }
     for b in &g.world.bolts {
+        // an electric beam or bolt hits at once: the whole way of it
+        if b.speed == 0.0 && b.from != b.to {
+            let steps = ((b.to.0 - b.from.0).hypot(b.to.1 - b.from.1) / 0.06).ceil().max(1.0) as usize;
+            let (h0, h1) = (g.terrain.height(b.from.0, b.from.1) * RELIEF + 1.0, g.terrain.height(b.to.0, b.to.1) * RELIEF + 0.4);
+            for k in 0..=steps {
+                let t = k as f32 / steps as f32;
+                let at = (b.from.0 + (b.to.0 - b.from.0) * t, b.from.1 + (b.to.1 - b.from.1) * t);
+                if let Some((sx, sy, z)) = project(at.0, at.1, h0 + (h1 - h0) * t) {
+                    f.dot(sx, sy, v.s, (170, 215, 255), z - 0.1);
+                }
+            }
+            continue;
+        }
         let mut ground = g.terrain.height(b.x, b.y) * RELIEF + 0.6;
         if crate::render::lobbed(b.weapon).is_some() {
             // a supergun's shell or a volcanic bomb climbs and falls on its arc
@@ -1130,5 +1144,28 @@ mod tests {
             }
         }
         crate::picture::set(crate::picture::Picture::Half);
+    }
+
+    /// An electric tower's bolt shows the whole way from gun to target, not
+    /// as a dot at the gun.
+    #[test]
+    fn beams_show_their_whole_length() {
+        let mut g = Game::new(0).unwrap();
+        g.help = false;
+        g.cycle_view();
+        let area = Rect::new(0, 0, 100, 27);
+        let shot = |g: &Game| {
+            let mut buf = ratatui::buffer::Buffer::empty(area);
+            draw(&mut buf, area, g);
+            buf
+        };
+        let before = shot(&g);
+        let (h, x, y) = (g.tank.heading, g.tank.x, g.tank.y);
+        let ahead = |far: f32, side: f32| (x + h.cos() * far - h.sin() * side, y + h.sin() * far + h.cos() * side);
+        let (from, to) = (ahead(4.0, -3.0), ahead(4.0, 3.0));
+        g.world.bolts.push(crate::world::Bolt { weapon: "bolt", from, to, ..crate::world::Bolt::shown(from.0, from.1) });
+        let after = shot(&g);
+        let changed = before.content().iter().zip(after.content()).filter(|(a, b)| a != b).count();
+        assert!(changed > 20, "{changed} cells");
     }
 }

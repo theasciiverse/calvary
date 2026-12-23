@@ -489,14 +489,14 @@ fn draw_strategy(f: &mut Frame, area: Rect, g: &Game) {
         }
     }
     // gaps waiting for a bridger
-    for (_, n) in w.nodes.iter().enumerate().filter(|&(k, _)| w.gap(k)) {
+    for (_, n) in w.nodes.iter().enumerate().filter(|&(k, n)| w.gap(k) && !w.fogged(n.x, n.y)) {
         if let Some(pos) = to_cell(n.x, n.y) {
             if let Some(cell) = buf.cell_mut(pos) {
                 cell.set_char('╳').set_fg(AMBER).set_bg(Color::Black);
             }
         }
     }
-    for &(x, y, _) in &w.volcanoes {
+    for &(x, y, _) in w.volcanoes.iter().filter(|v| !w.fogged(v.0, v.1)) {
         if let Some(pos) = to_cell(x, y) {
             if let Some(cell) = buf.cell_mut(pos) {
                 cell.set_char('▲').set_fg(Color::Rgb(255, 90, 40)).set_bg(Color::Black);
@@ -561,7 +561,7 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
     let value = |s: String| Span::styled(s, Style::default().fg(GREEN));
     let hp = g.tank_health();
     let hp_color = if hp > 0.5 { GREEN } else if hp > 0.25 { AMBER } else { Color::Rgb(235, 70, 55) };
-    let mut line1 = Line::from(vec![
+    let mut line1 = vec![
         Span::styled(" CALVARY ", Style::default().fg(Color::Black).bg(AMBER).add_modifier(Modifier::BOLD)),
         // a recording film blinks its dot, like a camera
         if g.recording {
@@ -578,9 +578,47 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
         label("  $"),
         Span::styled(format!("{}", w.money[0]), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)),
         label("  armor "),
-        Span::styled(format!("{:3.0}%", hp * 100.0), Style::default().fg(hp_color)),
+        Span::styled(format!("{:.0}%", hp * 100.0), Style::default().fg(hp_color)),
         label("  tanks "),
         value(format!("{}", w.lives)),
+    ];
+    // what decides the battle comes next, so a narrow window loses the map's
+    // name off the end and not the clock
+    if let Some(left) = w.time_left() {
+        let s = left.ceil() as u32;
+        line1.push(Span::styled(format!("  HOLD OUT {}:{:02}", s / 60, s % 60), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)));
+    }
+    // holy sites are no-fire zones: how many hits of ours the map allows
+    if let Some(n) = w.holy_limit() {
+        let hits = w.holy_hits[0];
+        let color = if hits == 0 { DIM } else { Color::Rgb(235, 70, 55) };
+        line1.push(Span::styled(format!("  HOLY {hits}/{n}"), Style::default().fg(color).add_modifier(Modifier::BOLD)));
+    }
+    for (team, _, _, _, secs, held) in w.sites() {
+        let (who, color) = if team == Team::Player { ("HOLD", AMBER) } else { ("ENEMY HOLD", team_color(Team::Enemy)) };
+        let text = if held >= secs { format!("  {who} done") } else { format!("  {who} {:.0}/{secs:.0}s", held.floor()) };
+        line1.push(Span::styled(text, Style::default().fg(color).add_modifier(Modifier::BOLD)));
+    }
+    line1.extend([
+        label("  gun "),
+        value(format!("{}", t.main_ammo)),
+        label("  mg "),
+        value(format!("{}", t.chain_ammo)),
+        label("  msl "),
+        value(format!("{}", t.missiles)),
+        label("  gear "),
+        Span::styled(t.gear_label(), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)),
+        if t.blocked { Span::styled("  BLOCKED", Style::default().fg(AMBER)) } else { Span::raw("") },
+        if g.selected.is_empty() {
+            Span::raw("")
+        } else {
+            Span::styled(format!("  SEL {}", g.selected.len()), Style::default().fg(Color::Black).bg(Color::Rgb(240, 240, 230)))
+        },
+        match g.lock_target() {
+            Some(name) => Span::styled(format!("  LOCK {}", name.replace('_', " ")), Style::default().fg(Color::Rgb(235, 70, 55)).add_modifier(Modifier::BOLD)),
+            None if g.lock => Span::styled("  LOCK -", Style::default().fg(DIM)),
+            None => Span::raw(""),
+        },
         label("  lvl "),
         value(format!("{}", t.level)),
         label(" pts "),
@@ -588,65 +626,46 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
             Some(need) => format!("{:.0}/{need:.0}", w.kill_ratio()),
             None => format!("{:.0}", w.kill_ratio()),
         }),
-        label("  gear "),
-        Span::styled(t.gear_label(), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)),
         label("  spd "),
-        value(format!("{:3.1}", t.speed)),
-        label("  gun "),
-        value(format!("{}", t.main_ammo)),
-        label("  mg "),
-        value(format!("{}", t.chain_ammo)),
-        label("  msl "),
-        value(format!("{}", t.missiles)),
+        value(format!("{:.1}", t.speed)),
         label("  map "),
         value(format!("{} ({view})", g.terrain.name)),
-        if g.selected.is_empty() {
-            Span::raw("")
-        } else {
-            Span::styled(format!("  SEL {}", g.selected.len()), Style::default().fg(Color::Black).bg(Color::Rgb(240, 240, 230)))
-        },
-        if t.blocked { Span::styled("  BLOCKED", Style::default().fg(AMBER)) } else { Span::raw("") },
-        match g.lock_target() {
-            Some(name) => Span::styled(format!("  LOCK {}", name.replace('_', " ")), Style::default().fg(Color::Rgb(235, 70, 55)).add_modifier(Modifier::BOLD)),
-            None if g.lock => Span::styled("  LOCK -", Style::default().fg(DIM)),
-            None => Span::raw(""),
-        },
     ]);
-    if let Some(left) = w.time_left() {
-        let s = left.ceil() as u32;
-        line1.spans.push(Span::styled(format!("  HOLD OUT {}:{:02}", s / 60, s % 60), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)));
-    }
-    // holy sites are no-fire zones: how many hits of ours the map allows
-    if let Some(n) = w.holy_limit() {
-        let hits = w.holy_hits[0];
-        let color = if hits == 0 { DIM } else { Color::Rgb(235, 70, 55) };
-        line1.spans.push(Span::styled(format!("  HOLY {hits}/{n}"), Style::default().fg(color).add_modifier(Modifier::BOLD)));
-    }
-    for (team, _, _, _, secs, held) in w.sites() {
-        let (who, color) = if team == Team::Player { ("HOLD", AMBER) } else { ("ENEMY HOLD", team_color(Team::Enemy)) };
-        let text = if held >= secs { format!("  {who} done") } else { format!("  {who} {:.0}/{secs:.0}s", held.floor()) };
-        line1.spans.push(Span::styled(text, Style::default().fg(color).add_modifier(Modifier::BOLD)));
-    }
+    let line1 = Line::from(line1);
     let slots = g.build_slots();
+    // the whole list with its prices; where that does not fit, no air between
+    // and prices in thousands, and then no prices (the color still says what
+    // we can pay for)
+    let short = |kind: &'static str| match kind {
+        "electric_car" => "elec",
+        "rocket_tank" => "rocket",
+        "tank_buster" => "buster",
+        "engineer" => "eng",
+        "bomb_truck" => "bomb",
+        "helicopter" => "heli",
+        "peon_tank" => "peon",
+        "cobra_tank" => "cobra",
+        k => k,
+    };
+    let entry = |kind: &'static str, tight: usize| {
+        let cost = crate::balance::unit(kind).map_or(0, |s| s.cost);
+        match tight {
+            0 => format!(" {} {cost} ", short(kind)),
+            1 if cost >= 1000 => format!("{} {}k", short(kind), cost as f32 / 1000.0),
+            1 => format!("{} {cost}", short(kind)),
+            _ => short(kind).to_string(),
+        }
+    };
+    let wide = |tight: usize| 8 + slots.iter().map(|&i| 2 + entry(BUILDABLE[i], tight).chars().count()).sum::<usize>();
+    let tight = (0..2).find(|&t| wide(t) <= area.width as usize).unwrap_or(2);
     let mut build = if slots.is_empty() { vec![label(" no factory: supertank only")] } else { vec![label(" BUILD ")] };
     for (i, kind) in BUILDABLE.iter().enumerate().filter(|(i, _)| slots.contains(i)) {
         let cost = crate::balance::unit(kind).map_or(0, |s| s.cost);
         let afford = w.money[0] >= cost;
         let cursor = g.pad.as_ref().is_some_and(|p| p.1 == i);
-        let short = match *kind {
-            "electric_car" => "elec",
-            "rocket_tank" => "rocket",
-            "tank_buster" => "buster",
-            "engineer" => "eng",
-            "bomb_truck" => "bomb",
-            "helicopter" => "heli",
-            "peon_tank" => "peon",
-            "cobra_tank" => "cobra",
-            k => k,
-        };
         let mark = if cursor { Style::default().fg(Color::Black).bg(if afford { AMBER } else { DIM }) } else { Style::default() };
         build.push(Span::styled(format!(" {}", BUILD_KEYS[i]), Style::default().fg(if afford { AMBER } else { DIM })));
-        build.push(Span::styled(format!(" {short} {cost} "), if cursor { mark } else { Style::default().fg(if afford { GREEN } else { DIM }) }));
+        build.push(Span::styled(entry(kind, tight), if cursor { mark } else { Style::default().fg(if afford { GREEN } else { DIM }) }));
     }
     let queued = w.queue_len(Team::Player);
     if queued > 0 {
@@ -655,9 +674,9 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
     let line3 = match &g.pad {
         Some((name, _)) => Line::from(vec![
             Span::styled(format!(" {name} "), Style::default().fg(Color::Black).bg(GREEN)),
-            label("  L stick drive (click centre)  R stick aim (click lock)  RT gun  LT mg  X rocket  LB/RB zoom  D-pad+A build  B route  Y map"),
+            label("  L stick drive (click center)  R stick aim (click lock)  RT gun  LT mg  X rocket  LB/RB zoom  D-pad+A build  B route  Y map"),
         ]),
-        None => Line::from(label(" W/S gear  A/D turn  Q/E turret  C centre  mouse aim  LMB gun  RMB mg  SPACE gun  F mg  ENTER rocket  M view  TAB map  F1 help")),
+        None => Line::from(label(" F1 help  TAB map  M view  W/S gear  A/D turn  Q/E turret  SPACE gun  F mg  ENTER rocket  mouse aim  LMB gun  RMB mg  C center")),
     };
     f.render_widget(Paragraph::new(vec![line1, Line::from(build), line3]).style(Style::default().bg(Color::Black)), area);
 
@@ -668,14 +687,14 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
         };
         let text = if w.verdict.is_empty() { "The battle is decided." } else { w.verdict.as_str() };
         let full = f.area();
-        let (bw, bh) = (44.min(full.width), 5.min(full.height));
+        let (bw, bh) = ((text.chars().count() as u16 + 4).max(44).min(full.width), 5.min(full.height));
         let r = Rect { x: full.x + (full.width - bw) / 2, y: full.y + (full.height - bh) / 2, width: bw, height: bh };
         let block = Block::bordered()
             .border_type(BorderType::Double)
             .border_style(Style::default().fg(color))
             .title(Span::styled(title, Style::default().fg(Color::Black).bg(color).add_modifier(Modifier::BOLD)))
             .style(Style::default().bg(Color::Black));
-        let body = vec![Line::from(Span::styled(format!(" {text}"), Style::default().fg(GREEN))), Line::from(label(if g.campaign { " Esc: on" } else { " [ ] next level, Esc quit" }))];
+        let body = vec![Line::from(Span::styled(format!(" {text}"), Style::default().fg(GREEN))), Line::from(label(if g.campaign { " Esc: on" } else { " [ ] next level, Esc: leave" }))];
         f.render_widget(Clear, r);
         f.render_widget(Paragraph::new(body).block(block), r);
     }
@@ -1023,5 +1042,32 @@ mod tests {
         let (x, y, reach) = screen_to_map(&g, size, map.x + col, map.y + row).unwrap();
         assert!(g.world.switch_junction(x, y, reach).is_some());
         assert_eq!(g.world.route_choice.get(&j).copied(), Some(1), "junction {j} at ({:.1},{:.1})", n.x, n.y);
+    }
+
+    /// At the smallest playable size the HUD still shows what decides the
+    /// battle, the ammunition, every price and the way to the help.
+    #[test]
+    fn the_hud_fits_the_smallest_window() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+        for (n, want) in [(35, "HOLD OUT"), (38, "HOLY 0/3"), (3, "HOLD 0/90s"), (0, "bomber")] {
+            // (0: the bundled level, where everything can be built)
+            let mut g = if n == 0 {
+                Game::new(0).unwrap()
+            } else {
+                let (level, name, _) = crate::cmap::parse(crate::campaign::MISSIONS[n - 1].map).unwrap();
+                Game::from_level(&name, &level)
+            };
+            g.help = false;
+            let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            term.draw(|f| draw(f, &g)).unwrap();
+            let buf = term.backend().buffer().clone();
+            let hud: Vec<String> = (27..30).map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect()).collect();
+            assert!(hud.concat().contains(want), "{n}: {hud:#?}");
+            assert!(hud[0].contains("msl 2") && hud[2].contains("F1 help"), "{n}: {hud:#?}");
+            if n == 0 {
+                assert!(hud[1].contains("jet"), "{hud:#?}");
+            }
+        }
     }
 }

@@ -170,6 +170,22 @@ impl Input {
         }
     }
 
+    /// Let go of everything: a battle starts with nothing held, whatever was
+    /// pressed or released on the screens before it. The pad's sticks and
+    /// triggers are read afresh at its next event.
+    pub fn reset(&mut self) {
+        let fresh = Input::new(self.exact);
+        let old = std::mem::replace(self, fresh);
+        #[cfg(feature = "gamepad")]
+        {
+            self.gilrs = old.gilrs;
+        }
+        self.pad_name = old.pad_name;
+        self.build_cursor = old.build_cursor;
+        self.mouse_at = old.mouse_at;
+        self.exit_app = old.exit_app;
+    }
+
     pub fn on_key(&mut self, k: KeyEvent, now: Instant) {
         let press = k.kind != KeyEventKind::Release;
         let fresh = k.kind == KeyEventKind::Press;
@@ -281,6 +297,11 @@ impl Input {
                     EventType::Disconnected => {
                         log::info!("gamepad disconnected");
                         self.pad_name = None;
+                        // gilrs keeps the last state of a pad that is gone:
+                        // let go of its triggers and sticks
+                        (self.pad_drive, self.pad_aim) = ((0.0, 0.0), (0.0, 0.0));
+                        (self.pad_main, self.pad_chain, self.drive_by_pad) = (false, false, false);
+                        continue;
                     }
                     EventType::ButtonPressed(b, _) => {
                         log::debug!("pad button {b:?}");

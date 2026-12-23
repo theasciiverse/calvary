@@ -53,7 +53,8 @@ def tile(x, y):
             return "B"
         return "W" if po < 2.0 else "w"
     if dora < 1.6:
-        if abs(cx - BRIDGE_DORA) < 1.0:
+        # Porta Palazzo's bridge, and one wherever else the road crosses
+        if abs(cx - BRIDGE_DORA) < 1.0 or roads.dist(cx, cy) < 1.1:
             return "B"
         return "W"
     if near(CAMP, cx, cy, 3.5) or near(EXIT, cx, cy, 3.0):

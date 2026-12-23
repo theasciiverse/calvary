@@ -181,7 +181,7 @@ pub fn parse(text: &str) -> Result<(Level, String, Option<String>), String> {
     }
 
     let hrows: Vec<&str> = f.heights.lines().filter(|l| !l.is_empty()).collect();
-    if hrows.len() != h + 1 || hrows.iter().any(|r| r.len() != 2 * (w + 1)) {
+    if hrows.len() != h + 1 || hrows.iter().any(|r| r.len() != 2 * (w + 1) || !r.is_ascii()) {
         return Err(format!("heights: want {} rows of {} hex digits", h + 1, 2 * (w + 1)));
     }
     let mut vert_heights = Vec::with_capacity((w + 1) * (h + 1));

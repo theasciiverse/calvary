@@ -12,7 +12,7 @@ use crate::game::LEVELS;
 use crate::input::Input;
 use crate::render;
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -121,13 +121,18 @@ enum Item {
     Quit,
 }
 
+/// A map file's name as the menu shows it.
+fn map_name(path: &str) -> &str {
+    std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or(path)
+}
+
 impl Item {
     /// The place on the globe this entry stands for.
     fn place(&self, mission: usize) -> (&'static str, f32, f32) {
         let found = match self {
             Item::Campaign => Some(campaign::place(&campaign::MISSIONS[mission])),
             Item::Level(i, _) => place_of(LEVELS[*i].name),
-            Item::Map(p) => place_of(p.trim_start_matches("maps/").trim_end_matches(".cmap")),
+            Item::Map(p) => place_of(map_name(p)),
             _ => None,
         };
         found.unwrap_or(GOLGOTHA)
@@ -142,7 +147,7 @@ impl Item {
                 format!("{l}Campaign: mission {}, {}{r}", m.number, m.title)
             }
             Item::Level(_, l) => l.to_string(),
-            Item::Map(p) => format!("Map: {}", p.trim_start_matches("maps/").trim_end_matches(".cmap")),
+            Item::Map(p) => format!("Map: {}", map_name(p)),
             Item::Picture => format!("◂ Picture: {} ▸", crate::picture::current().label()),
             Item::Speed => format!("◂ Speed: {} ▸", crate::settings::speed().label()),
             Item::Controls => "Controls".into(),
@@ -201,6 +206,7 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
     // toward the selected entry's place once the title is up
     let mut view = (0.0f32, 0.0f32);
     let mut credits_at = Instant::now();
+    let mut scroll = 0u16;
     let mut last = Instant::now();
     loop {
         let t = start.elapsed().as_secs_f32();
@@ -218,7 +224,7 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
         }
         let mut rows: Vec<Rect> = Vec::new();
         terminal.draw(|f| {
-            rows = draw(f, t, &items, pick, mission, &page, view, credits_at.elapsed().as_secs_f32());
+            rows = draw(f, t, &items, pick, mission, &page, view, credits_at.elapsed().as_secs_f32(), scroll);
         })?;
         input.poll_pad();
         // the pad: d-pad up/down move, A or Start picks, B backs out
@@ -233,7 +239,11 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
             }
         } else {
             match event::read()? {
-                Event::Key(k) if k.kind == KeyEventKind::Press => {
+                // Ctrl+C leaves at once, as everywhere
+                Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) => {
+                    return Ok(Choice::Quit);
+                }
+                Event::Key(k) if k.kind == KeyEventKind::Press && !matches!(k.code, KeyCode::Modifier(_)) => {
                     if t < GLOBE_END {
                         // any key skips the opening
                         start = skipped();
@@ -262,10 +272,15 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
                         KeyCode::F(3) => crate::settings::choose_speed(crate::settings::speed().next()),
                         KeyCode::Enter | KeyCode::Char(' ') => confirm = true,
                         KeyCode::Esc | KeyCode::Char('q') => back = true,
+                        KeyCode::PageUp if page == Page::Controls => moves += 10,
+                        KeyCode::PageDown if page == Page::Controls => moves -= 10,
+                        KeyCode::F(1) | KeyCode::Char('h' | 'H' | '?') if page == Page::Controls => back = true,
+                        // the credits say any key
+                        _ if page == Page::Credits => back = true,
                         _ => {}
                     }
                 }
-                Event::Mouse(m) if matches!(m.kind, MouseEventKind::ScrollUp | MouseEventKind::ScrollDown) && t >= GLOBE_END && page == Page::Main => {
+                Event::Mouse(m) if matches!(m.kind, MouseEventKind::ScrollUp | MouseEventKind::ScrollDown) && t >= GLOBE_END && page != Page::Credits => {
                     moves += if m.kind == MouseEventKind::ScrollUp { 1 } else { -1 };
                 }
                 Event::Mouse(m) if m.kind == MouseEventKind::Down(MouseButton::Left) => {
@@ -286,6 +301,10 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
         if t < GLOBE_END && (moves != 0 || confirm || back) {
             start = skipped();
             continue;
+        }
+        if page == Page::Controls && moves != 0 {
+            let max = render::help_max_scroll(terminal.size()?.into()) as i32;
+            scroll = (scroll as i32 - moves).clamp(0, max) as u16;
         }
         if page != Page::Main {
             if confirm || back {
@@ -309,7 +328,7 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
                 Item::Map(p) => return Ok(Choice::Map(p.clone())),
                 Item::Picture => crate::picture::choose(crate::picture::current().next()),
                 Item::Speed => crate::settings::choose_speed(crate::settings::speed().next()),
-                Item::Controls => page = Page::Controls,
+                Item::Controls => (page, scroll) = (Page::Controls, 0),
                 Item::Credits => {
                     page = Page::Credits;
                     credits_at = Instant::now();
@@ -323,7 +342,7 @@ pub fn run(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut Input,
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw(f: &mut Frame, t: f32, items: &[Item], pick: usize, mission: usize, page: &Page, view: (f32, f32), credits_t: f32) -> Vec<Rect> {
+fn draw(f: &mut Frame, t: f32, items: &[Item], pick: usize, mission: usize, page: &Page, view: (f32, f32), credits_t: f32, scroll: u16) -> Vec<Rect> {
     let area = f.area();
     f.render_widget(Block::default().style(Style::default().bg(Color::Black)), area);
     if *page == Page::Credits && t >= GLOBE_END {
@@ -412,7 +431,11 @@ fn draw(f: &mut Frame, t: f32, items: &[Item], pick: usize, mission: usize, page
                 y += 1;
             }
         }
-        Page::Controls => render::draw_help(f, area, 0),
+        // (it covers the page, dedication and all)
+        Page::Controls => {
+            render::draw_help(f, area, scroll);
+            return rows;
+        }
         Page::Credits => {}
     }
     // the dedication, on every title page

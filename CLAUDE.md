@@ -88,7 +88,9 @@ mpg123 decoder (non-profit only); never call the game Golgotha.
 - **Lane-pushing plus a hero, not C&C micro.** Factories build units, which
   drive along the level's path networks toward the enemy (`path_object`,
   ground paths white, air paths pink on the radar). The player picks which
-  path new units take by clicking path nodes in the strategy view; units can
+  path new units take by clicking path nodes in the strategy view (there
+  a unit keeps the path it was given; here a switched junction turns units
+  already on the road too); units can
   be unlinked and sent elsewhere, but mostly they flow. The player's own
   weapon is the **supertank**, driven directly. Kills upgrade it (three
   levels, `upgrade_kill_ratio`). Ammo and health refill at your HQ.
@@ -169,7 +171,8 @@ from the player garage reach the enemy garage in 48 nodes.
 `snow` is a skirmish sketch: both bases with garages (and a European
 airbase and launchers), a few placed tanks, and only 6 path nodes, round
 the garages (an earlier note here said it had no garages; it has);
-`egypt2` holds scenery only (no bases, no paths).
+`egypt2` has no garage and no paths, but four HQ pads, an enemy
+supertank, two launchers and two takeover pads among its scenery.
 
 Format, as implemented in `src/level.rs`: signature
 `check_sum32("GOLG_SECTION_ID=3")` (the original passes length 17, so the
@@ -295,6 +298,9 @@ shot landing on one counts against whoever fired it; `harm P N` holds
 once player P has hit them N times (the HUD shows `HOLY n/N`). Our units
 and our allies' hold fire when their shot would land on one, so the rule
 mostly tests the player's own aim (the original had no such zones).
+Roads run over open ground: a test checks every mission's but Piraeus,
+whose original road crosses its river at nodes 47.5 to 54.5, 101.5 (bridge
+spots in the original's data that the reader does not take in yet).
 Rubble (`rubble`, Calvary's own) blocks a road and anything that drives,
 the supertank included, 1.8 cells round, until an engineer of any side
 comes up and clears it; units on a road wait at it. The keyhole
@@ -513,7 +519,9 @@ of shallows, softer than a hard edge; it suits sand and rock land best
    ram, `balance.scm` embedded verbatim and parsed at startup, HQ rearm,
    supertank lives and respawn, win/lose on HQ destruction. Supertank
    upgrades as in the original: kills score the victim's cost
-   (`add_points`), the kill ratio is points per supertank lost, 1000 and
+   (`add_points`), only for victims flagged `DANGEROUS`
+   (`notify_damage` in `objs/stank.cpp`), so a base is worth nothing
+   (ours paid for any building until 2026-12-23), the kill ratio is points per supertank lost, 1000 and
    20000 unlock levels 1 and 2 (`upgrade_kill_ratio`), and each new
    supertank is built at the earned level (`upgrade_levels` in
    `scheme/start.scm`: b120mm/heavy rocket/kevlar, acid/vortex/reactive,
@@ -554,6 +562,12 @@ of shallows, softer than a hard edge; it suits sand and rock land best
    crates to the HQ, where they pay out; planes can be shot down, and
    with no HQ nothing arrives. Each trip goes to one of the side's banks at
    random (`objs/moneyplane.cpp`), so banks taken by engineers pay too.
+   Engineers take what is neutral or hostile, never an ally's, and never
+   the keyhole. Repairers (`repairer`, two on `snow`) stand still and mend
+   their side's ground units within 3 cells, 5 health every 5 ticks, 50 to
+   a supertank (`objs/repairer.cpp`, which mends buildings too).
+   Units join the road at the nearest node they can drive straight to,
+   never at an aircraft's route (`join_road`).
 4. **Strategy layer (started).** Build bar in the HUD, J switches the
    route at the junction nearest the supertank, the strategy map draws the
    path network (chosen branches bright) and icons for every structure and
@@ -574,7 +588,8 @@ of shallows, softer than a hard edge; it suits sand and rock land best
    units one by one (15 ticks apart, retrying after 20 when money is short,
    skipping a unit whose factory is gone), holds them at the garage until
    the formation is complete, releases them together as a convoy, then
-   waits 100 to 600 ticks; it rebuilds its supertank at the HQ when it can
+   waits 100 to 600 ticks (that wait sits in a state the original never
+   reaches: it waits 10); it rebuilds its supertank at the HQ when it can
    pay the 10000. Junction branches are chosen by rotation. Balance probe:
    `cargo test --release battle_report -- --ignored --nocapture` plays 12
    minutes of a scripted player (a unit every 6 s, no supertank) against
@@ -679,6 +694,7 @@ cargo run --release -- maps/piraeus.cmap                # play a .cmap
 cargo run --release -- --new delphi 120x120 grassfull   # new map in the editor
 cargo run --release -- --edit maps/piraeus.cmap         # edit a map
 cargo test                       # level reader + every bundled cell has a tile colour
+cargo test soak -- --ignored --nocapture   # every map ten minutes at random (SEED=n)
 RUST_LOG=debug cargo run --release 2>calvary.log   # session log
 python3 tools/tile_colors.py     # rebake data/tile_colors.tsv (needs Pillow)
 ```
@@ -1106,7 +1122,7 @@ frame, fading at each cut.
 
 A film records what is shown, not the inputs: the supertank, every
 entity (all of them on the first tick, then only what changed), shots,
-bolts and explosions, rounded to 0.01, gzipped text (about 120 KB a
+bolts, explosions and breaking ice, rounded to 0.01, gzipped text (about 120 KB a
 minute). Explosion particles are regenerated on playback. Input replay
 (a Doom-style demo) would be smaller but would desync with every later
 change to balance, AI or physics; a film keeps playing whatever happens to
@@ -1137,6 +1153,28 @@ step on a gait cycle driven by the odometer (as the tread bands are now),
 and a walker could ignore the slope limit that stops wheeled units, so it
 climbs where tanks cannot. Hovering craft reuse the aircraft path: a
 sprite with a ground shadow, flying low along routes.
+
+## The review of 2026-12-23
+
+The whole game, code and port against the original's source. The bugs
+found were fixed the same night; where the port plays differently from the
+original on purpose or by oversight, and a change would move the balance of
+all 40 missions, it was left for David to decide. Read in the source, not
+measured in play:
+
+- **Towers.** The electric tower fires 20 bolts in a burst (about 44 damage a
+  second, after a 4 s spin-up; ours 4) and the missile tower six missiles a
+  salvo (about 100 a second; ours 20). At 1 health they shut down and can be
+  taken back at full health; ours are destroyed.
+- **Tank busters** fire one rocket and are gone (`objs/tank_buster.cpp`); ours
+  fire every 0.1 s for ever.
+- **Regeneration.** Turrets, superguns and cobras mend themselves.
+- **Moving fire.** Units shoot without leaving the road; ours stop.
+- **Turning.** Guns turn before they fire; ours aim at once.
+- **Computer supertank** roams with every weapon; ours guards its HQ.
+- **Money.** Neutral banks fill up from the start; taken banks fly planes.
+- **Lives.** Four supertanks and more for 10000 each; ours three.
+- **Crates** (1 kill in 8 drops armor, shells, rockets or money) are missing.
 
 ## Status
 

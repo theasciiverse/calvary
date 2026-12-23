@@ -686,7 +686,7 @@ pub fn unlock_after(index: usize) {
         return;
     }
     let Some(path) = progress_path() else { return };
-    let saved = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, format!("reached = {n}\n")));
+    let saved = crate::settings::write_file(&path, format!("reached = {n}\n").as_bytes());
     match saved {
         Ok(()) => log::info!("campaign: {n} missions open ({})", path.display()),
         Err(e) => log::warn!("campaign progress not saved to {}: {e}", path.display()),
@@ -722,6 +722,8 @@ fn read_choice(input: &mut Input, wait: Duration) -> io::Result<Option<bool>> {
                 Some(false)
             }
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => Some(false),
+            // a Shift, Ctrl or Super on its own is not "any key"
+            KeyCode::Modifier(_) => None,
             _ => Some(true),
         },
         Event::Mouse(m) if m.kind == MouseEventKind::Down(MouseButton::Left) => Some(true),
@@ -786,7 +788,8 @@ pub fn briefing(terminal: &mut DefaultTerminal, audio: &mut Audio, input: &mut I
         view.1 += ((lat * 0.8).to_radians() - view.1) * k;
         // characters typed so far: the transmission, then the radio call
         let typed = if typed_all { usize::MAX } else { (t * 55.0) as usize };
-        let total: usize = quoted(act.transmission).iter().map(|l| l.chars().count()).sum::<usize>() + m.briefing.iter().map(|l| l.chars().count()).sum::<usize>();
+        let transmission = if opens_act { quoted(act.transmission).iter().map(|l| l.chars().count()).sum::<usize>() } else { 0 };
+        let total: usize = transmission + m.briefing.iter().map(|l| l.chars().count()).sum::<usize>();
         terminal.draw(|f| draw_briefing(f, m, act, opens_act, (place, lat, lon), view, t, typed))?;
         match read_choice(input, Duration::from_millis(33))? {
             Some(true) if !typed_all && typed < total => typed_all = true,
@@ -940,6 +943,7 @@ pub fn result(terminal: &mut DefaultTerminal, input: &mut Input, index: usize, w
         })?;
         // a second's grace, so a key still held from the battle does not skip it
         match read_choice(input, Duration::from_millis(33))? {
+            Some(_) if input.exit_app => return Ok(Pick::Back),
             Some(go) if t > 1.0 => return Ok(if go || (won && last) { Pick::Go } else { Pick::Back }),
             _ => {}
         }
@@ -968,6 +972,102 @@ mod tests {
     /// way. Nothing may panic, and nothing may end up at a position that is
     /// not a number. (The game speed only changes how often the tick comes
     /// round, so it needs no separate run here.)
+    /// Every mission and bundled level played for ten minutes by somebody
+    /// hammering the controls: nothing may panic, leave the map or turn to
+    /// NaN. `SEED=n` for another run; best without `--release`, where
+    /// arithmetic is checked: `cargo test soak -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn soak() {
+        use crate::game::{Game, DT, LEVELS};
+        use crate::tank::Controls;
+        use crate::world::{Class, Command, BUILDABLE};
+        let seed: u64 = std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+        let count = MISSIONS.len() + LEVELS.len();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let bad = std::sync::atomic::AtomicUsize::new(0);
+        let one = |n: usize| {
+            let mut g = match MISSIONS.get(n) {
+                Some(m) => {
+                    let (level, name, _) = map(m).unwrap();
+                    Game::from_level(&name, &level)
+                }
+                None => Game::new(n - MISSIONS.len()).unwrap(),
+            };
+            g.help = false;
+            let mut r = (seed * 7919 + n as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut rand = move |k: usize| {
+                r ^= r << 13;
+                r ^= r >> 7;
+                r ^= r << 17;
+                (r >> 33) as usize % k
+            };
+            let (w, h) = (g.terrain.w as f32, g.terrain.h as f32);
+            let mut c = Controls::default();
+            let mut wet = std::collections::BTreeMap::new();
+            for tick in 0..(600.0 / DT) as usize {
+                if tick % 20 == 0 {
+                    c = Controls { turn: rand(3) as f32 - 1.0, turret: rand(3) as f32 - 1.0, gear_step: rand(3) as i32 - 1, fire_main: rand(2) == 0, fire_chain: rand(3) == 0, fire_missile: rand(9) == 0, ..c };
+                    c.aim = (rand(2) == 0).then(|| rand(628) as f32 / 100.0);
+                    c.aim_range = (rand(2) == 0).then(|| rand(200) as f32 / 10.0);
+                    c.throttle = (rand(4) == 0).then(|| rand(21) as f32 / 10.0 - 1.0);
+                    let at = (rand(w as usize) as f32, rand(h as usize) as f32);
+                    match rand(14) {
+                        0..=4 => g.order(rand(BUILDABLE.len())),
+                        5 => g.select_near_tank(12.0),
+                        6 => g.cycle_selection(1),
+                        7 => g.command(Command::Move(at.0, at.1)),
+                        8 => g.command(Command::Hold),
+                        9 => g.command(Command::Resume),
+                        10 => g.toggle_lock(),
+                        11 => drop(g.world.switch_junction(at.0, at.1, 30.0)),
+                        12 => g.rally(),
+                        _ => {
+                            if let Some(t) = g.world.enemy_at(at.0, at.1, 40.0, false) {
+                                g.command(Command::Attack(t));
+                            }
+                        }
+                    }
+                    // nobody dies for good: the battle goes on
+                    g.world.lives = 3;
+                }
+                g.update(&c);
+                c.gear_step = 0;
+                g.prune_selection();
+                for e in &g.world.entities {
+                    if !(e.x.is_finite() && e.y.is_finite() && e.heading.is_finite() && e.turret.is_finite() && e.hp.is_finite()) {
+                        panic!("{n}: {} {:?} at {} {}", e.kind, e.team, e.x, e.y);
+                    }
+                    let mover = matches!(e.class, Class::Vehicle | Class::EnemyTank | Class::PlayerTank);
+                    if e.alive && mover && !e.airborne() && e.kind != "nephilim" {
+                        let cell = g.terrain.cell_at(e.x, e.y);
+                        if cell.is_none_or(|c| c.blocking) && !g.world.on_bridge(e.x, e.y) {
+                            let k = (e.kind.clone(), e.team as usize, format!("{:?}", e.order).split('(').next().unwrap().to_string(), e.next_node.is_none(), cell.is_none());
+                            let v = wet.entry(k).or_insert((0, 0, 0));
+                            *v = (v.0 + 1, e.x as i32, e.y as i32);
+                        }
+                    }
+                }
+            }
+            if !wet.is_empty() {
+                bad.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                println!("{} {:?} after {:.0}s: on blocking ground {wet:?}", MISSIONS.get(n).map_or("level", |m| m.title), g.world.outcome, g.world.elapsed());
+            }
+        };
+        std::thread::scope(|s| {
+            for _ in 0..12 {
+                s.spawn(|| loop {
+                    let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if n >= count {
+                        break;
+                    }
+                    one(n);
+                });
+            }
+        });
+        println!("{} of {count} with units on blocking ground", bad.into_inner());
+    }
+
     #[test]
     fn campaign_smoke() {
         use crate::game::{Game, View};

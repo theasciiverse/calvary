@@ -91,6 +91,14 @@ impl Cond {
         }
     }
 
+    /// The kind of thing the condition is about, if it is.
+    pub fn kind(&self) -> Option<&str> {
+        match self {
+            Cond::No(k, _) | Cond::Own(k, ..) | Cond::Reach { kind: k, .. } | Cond::Lost { kind: k, .. } => Some(k),
+            _ => None,
+        }
+    }
+
     pub fn text(&self) -> String {
         match self {
             Cond::NoUnits(p) => format!("no_units {p}"),

@@ -129,21 +129,21 @@ pub struct Audio {
 
 impl Audio {
     pub fn new(muted: bool) -> Audio {
-        let sink = if muted {
-            None
-        } else {
-            match rodio::DeviceSinkBuilder::open_default_sink() {
-                Ok(mut s) => {
-                    s.log_on_drop(false);
-                    Some(s)
-                }
-                Err(e) => {
-                    log::warn!("no audio: {e}");
-                    None
-                }
-            }
-        };
+        let sink = if muted { None } else { Audio::open() };
         Audio { sink, music: None, track: 0, muted, last: HashMap::new() }
+    }
+
+    fn open() -> Option<MixerDeviceSink> {
+        match rodio::DeviceSinkBuilder::open_default_sink() {
+            Ok(mut s) => {
+                s.log_on_drop(false);
+                Some(s)
+            }
+            Err(e) => {
+                log::warn!("no audio: {e}");
+                None
+            }
+        }
     }
 
     pub fn available(&self) -> bool {
@@ -195,6 +195,7 @@ impl Audio {
         }
     }
 
+    /// Sound off, or on again; it stays off when there is no device.
     pub fn toggle_mute(&mut self) {
         self.muted = !self.muted;
         if self.muted {
@@ -202,6 +203,11 @@ impl Audio {
                 m.stop();
             }
         } else {
+            // started with --mute, there is no device open yet
+            if self.sink.is_none() {
+                self.sink = Audio::open();
+            }
+            self.muted = self.sink.is_none();
             self.start_track();
         }
     }

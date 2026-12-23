@@ -120,6 +120,8 @@ pub struct Game {
     pub show_aim: bool,
     /// The explosions of the last tick (for films).
     pub last_blasts: Vec<crate::world::Blast>,
+    /// The same for the sea ice cracked and broken last tick.
+    pub last_ice: Vec<(usize, f32)>,
     /// A film is being recorded (F12): the HUD says so.
     pub recording: bool,
     /// A campaign mission: no level keys, and the battle ends by itself.
@@ -175,12 +177,13 @@ impl Game {
             drag: None,
             hide_tank: false,
             look: (0.0, 0.0),
-            chase_heading: 0.0,
+            chase_heading: start.map_or(0.0, |s| s.2),
             turret_camera: false,
             prev_view: View::Tactical,
             crosshair: None,
             show_aim: true,
             last_blasts: Vec::new(),
+            last_ice: Vec::new(),
             debris: Default::default(),
             recording: false,
             campaign: false,
@@ -312,7 +315,8 @@ impl Game {
     /// Drop destroyed units from the selection.
     pub fn prune_selection(&mut self) {
         let w = &self.world;
-        self.selected.retain(|&i| w.entities[i].alive);
+        // (a bridger that has become a bridge takes no more orders)
+        self.selected.retain(|&i| w.entities[i].alive && w.entities[i].class == Class::Vehicle && w.entities[i].team == Team::Player);
     }
 
     pub fn select(&mut self, units: Vec<usize>) {
@@ -382,6 +386,13 @@ impl Game {
         self.time += DT;
         if self.world.outcome != Outcome::Playing {
             self.step_shots();
+            // (it only lets a giant finish its fall by now)
+            self.world.step(DT);
+            self.last_blasts = std::mem::take(&mut self.world.blasts);
+            for b in self.last_blasts.clone() {
+                self.blast(b.x, b.y, b.power, b.snow);
+            }
+            self.sync_terrain();
             self.step_particles();
             return;
         }
@@ -438,6 +449,10 @@ impl Game {
         }
         if c.turret == 0.0 && c.aim.is_none() && !self.tank.centering {
             self.track_target();
+        } else {
+            // aimed by hand: shells land where that points, not on whatever
+            // the lock last followed
+            self.lock_on = None;
         }
         self.world.place_player_tank(self.tank.x, self.tank.y, self.tank.heading);
         self.step_shots();
@@ -462,7 +477,8 @@ impl Game {
             self.world.fog_changed = false;
             self.terrain.set_fog(self.world.fog.as_deref().unwrap_or(&[]));
         }
-        for (i, left) in std::mem::take(&mut self.world.ice_hits) {
+        self.last_ice = std::mem::take(&mut self.world.ice_hits);
+        for (i, left) in self.last_ice.clone() {
             if left <= 0.0 {
                 self.terrain.break_ice(i, ICE_WATER);
             } else {

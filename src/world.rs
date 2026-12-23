@@ -206,6 +206,15 @@ impl Team {
         self != other && self.fights() && other.fights() && !(self.friendly() && other.friendly())
     }
 
+    /// For the radio: who did something, and whose something is.
+    fn whose(self) -> (&'static str, &'static str) {
+        match self {
+            Team::Player => ("We", "Our"),
+            Team::Allies => ("Our allies", "Our allies'"),
+            _ => ("The enemy", "The enemy's"),
+        }
+    }
+
     pub fn index(self) -> usize {
         match self {
             Team::Player => 0,
@@ -395,7 +404,7 @@ impl Entity {
     /// `bridger.cpp`): they fall to the supertank, to bomb trucks and to
     /// attack orders (`g1_map_piece_class::find_target`).
     pub fn dangerous(&self) -> bool {
-        matches!(self.class, Class::Vehicle | Class::EnemyTank | Class::PlayerTank | Class::Tower | Class::Plane) && self.kind != "keyhole"
+        matches!(self.class, Class::Vehicle | Class::EnemyTank | Class::PlayerTank | Class::Tower | Class::Plane) && !matches!(self.kind.as_str(), "keyhole" | "repairer")
     }
 
     /// The original's `SPECIALTARGETS`: kinds that go for anything, dangerous
@@ -439,7 +448,7 @@ impl Entity {
         Some(match self.kind.as_str() {
             "stank" | "peon_tank" | "rocket_tank" | "tank_buster" | "helicopter" | "turret" | "popup_turret" | "tower_missile" | "tower_electric" | "gunport" | "battleship" => (true, true),
             "jet" => (false, true),
-            "electric_car" | "cobra_tank" | "trike" | "bomber" | "supergun" | "verybiggun" | "base_launcher" | "repairer" | "nephilim" => (true, false),
+            "electric_car" | "cobra_tank" | "trike" | "bomber" | "supergun" | "verybiggun" | "base_launcher" | "nephilim" => (true, false),
             _ => return None,
         })
     }
@@ -493,6 +502,8 @@ pub struct PathNode {
     pub bridge: Option<usize>,
     /// Which way the route runs through the node, for the bridge deck.
     pub dir: f32,
+    /// On an aircraft's route only.
+    pub air: bool,
 }
 
 impl PathNode {
@@ -644,7 +655,7 @@ impl World {
         for (i, o) in level.objects.iter().enumerate() {
             if o.kind == "path_object" {
                 node_of.insert(i, nodes.len());
-                nodes.push(PathNode { x: o.x, y: o.y, links_a: Vec::new(), links_e: Vec::new(), links_r: Vec::new(), links_w: Vec::new(), bridge_spot: o.bridge, bridge: None, dir: 0.0 });
+                nodes.push(PathNode { x: o.x, y: o.y, links_a: Vec::new(), links_e: Vec::new(), links_r: Vec::new(), links_w: Vec::new(), bridge_spot: o.bridge, bridge: None, dir: 0.0, air: false });
             }
         }
         for (i, o) in level.objects.iter().enumerate() {
@@ -705,7 +716,7 @@ impl World {
                 "bank" => Class::Bank,
                 "takeover_pad" => Class::Pad,
                 "relic" => Class::Relic,
-                "tower_electric" | "tower_missile" | "turret" | "popup_turret" | "verybiggun" | "supergun" | "gunport" | "base_launcher" | "battleship" => Class::Tower,
+                "tower_electric" | "tower_missile" | "turret" | "popup_turret" | "verybiggun" | "supergun" | "gunport" | "base_launcher" | "battleship" | "repairer" => Class::Tower,
                 // the original's carrier model, unused in its levels: an
                 // airbase at sea
                 "aircraftcarrier" => Class::Airbase,
@@ -727,7 +738,8 @@ impl World {
                 "nephilim" => NEPHILIM_HEALTH,
                 "keyhole" => KEYHOLE_HEALTH,
                 "battleship" => balance::unit("gunport").map_or(500.0, |s| s.health as f32),
-                k => balance::unit(k).map_or(100.0, |s| s.health as f32),
+                // (the repairer's row says 0)
+                k => balance::unit(k).map(|s| s.health as f32).filter(|&h| h > 0.0).unwrap_or(100.0),
             };
             entity_of[oi] = Some(entities.len());
             entities.push(Entity {
@@ -811,6 +823,7 @@ impl World {
             time: 0.0,
             rng: 0x2545_F491_4F6C_DD1D,
         };
+        w.mark_air_routes();
         // each money plane serves the nearest bank of its team
         for i in 0..w.entities.len() {
             if w.entities[i].class == Class::Plane {
@@ -822,7 +835,7 @@ impl World {
         for i in 0..w.entities.len() {
             if w.entities[i].class == Class::Vehicle {
                 let e = &w.entities[i];
-                w.entities[i].next_node = w.nearest_node(e.x, e.y, e.team, true);
+                w.entities[i].next_node = w.join_road(e.x, e.y, e.team, flies(&e.kind));
             }
         }
         // a condition already true before the battle starts cannot be what the
@@ -881,6 +894,49 @@ impl World {
                 da.total_cmp(&db)
             })
             .map(|(i, _)| i)
+    }
+
+    /// Mark the nodes only aircraft use: what an airbase's route reaches and
+    /// no garage's does (on `test`; most of our maps share one network).
+    fn mark_air_routes(&mut self) {
+        let reached = |class: Class| {
+            let mut seen = vec![false; self.nodes.len()];
+            for e in self.entities.iter().filter(|e| e.class == class && e.team.fights()) {
+                let mut todo: Vec<usize> = self.nearest_node(e.x, e.y, e.team, true).into_iter().collect();
+                let mut mine = vec![false; self.nodes.len()];
+                while let Some(n) = todo.pop() {
+                    if !std::mem::replace(&mut mine[n], true) {
+                        seen[n] = true;
+                        todo.extend(self.nodes[n].links(e.team));
+                    }
+                }
+            }
+            seen
+        };
+        let (air, ground) = (reached(Class::Airbase), reached(Class::Garage));
+        for (n, node) in self.nodes.iter_mut().enumerate() {
+            node.air = air[n] && !ground[n];
+        }
+    }
+
+    /// The node where a unit at (x, y) gets onto its army's network: the
+    /// nearest it can drive straight to over open ground, else the nearest.
+    /// Aircraft take any; nothing on the ground takes an air route.
+    fn join_road(&self, x: f32, y: f32, team: Team, air: bool) -> Option<usize> {
+        if air {
+            return self.nearest_node(x, y, team, true);
+        }
+        let far = |n: &PathNode| (n.x - x).hypot(n.y - y);
+        let mut near: Vec<usize> = (0..self.nodes.len()).filter(|&n| !self.nodes[n].air && !self.nodes[n].links(team).is_empty()).collect();
+        near.sort_by(|&a, &b| far(&self.nodes[a]).total_cmp(&far(&self.nodes[b])));
+        let open = |n: &PathNode| {
+            let steps = (far(n) / 0.4).ceil().max(1.0) as usize;
+            (0..steps).all(|k| {
+                let t = k as f32 / steps as f32;
+                self.ground_free(x + (n.x - x) * t, y + (n.y - y) * t)
+            })
+        };
+        near.iter().copied().find(|&n| open(&self.nodes[n])).or(near.first().copied())
     }
 
     pub fn find(&self, class: Class, team: Team) -> Option<usize> {
@@ -990,7 +1046,7 @@ impl World {
         let (rx, ry) = (self.entities[r].x, self.entities[r].y);
         log::info!("{team:?} engineer cleared rubble at ({rx:.1},{ry:.1})");
         self.blasts.push(Blast { x: rx, y: ry, power: 0.8, snow: false });
-        self.say(if team == Team::Player { "Rubble cleared" } else { "The enemy cleared rubble" });
+        self.say(if team == Team::Player { "Rubble cleared".into() } else { format!("{} cleared rubble", team.whose().0) });
         true
     }
 
@@ -1035,7 +1091,7 @@ impl World {
         if team == Team::Player {
             self.say("Bridge laid");
         } else {
-            self.say("The enemy has bridged a crossing");
+            self.say(format!("{} bridged a crossing", team.whose().0));
         }
     }
 
@@ -1169,6 +1225,7 @@ impl World {
             let on_site = |team: Team| {
                 self.entities.iter().any(|e| {
                     e.alive
+                        && !e.asleep
                         && e.team == team
                         && matches!(e.class, Class::Vehicle | Class::PlayerTank | Class::EnemyTank)
                         && !flies(&e.kind)
@@ -1369,7 +1426,7 @@ impl World {
         e.y = y;
         e.home = (x, y);
         e.target = None;
-        self.say("Enemy supertank rebuilt");
+        self.say(format!("{} supertank rebuilt", side.whose().1));
         true
     }
 
@@ -1471,6 +1528,10 @@ impl World {
                 let ease = |v: f32, on: bool| (if on { v + dt * 4.0 } else { v - dt * 4.0 }).clamp(0.0, 1.0);
                 (e.pose.stride, e.pose.stamp) = (ease(e.pose.stride, walks), ease(e.pose.stamp, stamps));
             }
+            return;
+        }
+        if self.entities[i].kind == "repairer" {
+            self.repair(i);
             return;
         }
         let stats = self.entities[i].stats();
@@ -1582,6 +1643,33 @@ impl World {
             }
             _ => {}
         }
+    }
+
+    /// The repairer (`objs/repairer.cpp`): a crane on a pad that mends the
+    /// nearest damaged ground unit of its own side within its reach (3
+    /// cells), 5 points every 5 ticks, 50 to a supertank.
+    fn repair(&mut self, i: usize) {
+        let me = &self.entities[i];
+        let (reach, delay) = me.stats().map_or((3.0, 5.0), |s| (s.detection_range, s.fire_delay));
+        let hurt = (0..self.entities.len())
+            .filter(|&j| {
+                let e = &self.entities[j];
+                e.alive && e.team == me.team && !e.airborne() && matches!(e.class, Class::Vehicle | Class::PlayerTank | Class::EnemyTank) && e.hp < e.max_hp && self.dist(i, j) <= reach
+            })
+            .min_by(|&a, &b| self.dist(i, a).total_cmp(&self.dist(i, b)));
+        let Some(j) = hurt else { return };
+        let (dx, dy) = (self.entities[j].x - me.x, self.entities[j].y - me.y);
+        let at = (me.x, me.y);
+        let amount = balance::weapon("repairer").map_or(5.0, |w| w.damage_to(if self.entities[j].kind == "stank" { "stank" } else { "" }));
+        self.entities[i].turret = dy.atan2(dx) - self.entities[i].heading;
+        if self.entities[i].cooldown > 0.0 {
+            return;
+        }
+        self.entities[i].cooldown = delay.max(1.0) / ORIGINAL_HZ;
+        let e = &mut self.entities[j];
+        e.hp = (e.hp + amount).min(e.max_hp);
+        let to = (e.x, e.y);
+        self.bolts.push(Bolt { weapon: "electric_beam", team: Team::Neutral, x: to.0, y: to.1, from: at, to, target: None, shooter: None, speed: 0.0, beam: BEAM_TIME });
     }
 
     /// A bomber's run (`objs/bomber.cpp`): it bombs a target only while the
@@ -1715,7 +1803,7 @@ impl World {
                 .min_by(|a, b| ((a.1.x - me.x).hypot(a.1.y - me.y)).total_cmp(&(b.1.x - me.x).hypot(b.1.y - me.y)))
                 .map(|(_, e)| (e.x, e.y));
             if let Some((gx, gy)) = goal {
-                self.drive_towards(i, gx, gy, dt);
+                self.drive_off_route(i, gx, gy, dt);
             }
             return;
         };
@@ -1828,8 +1916,9 @@ impl World {
             let e = &self.entities[s];
             e.alive
                 && matches!(e.class, Class::Bank | Class::Tower | Class::Pad)
-                && e.team != me.team
-                && e.team != Team::Scenery
+                // (an ally's stays an ally's, and the keyhole is nobody's to take)
+                && (e.team == Team::Neutral || e.team.hostile(me.team))
+                && e.kind != "keyhole"
                 && (e.x - me.x).hypot(e.y - me.y) <= CAPTURE_RANGE + e.radius()
                 && !(e.class == Class::Pad && self.pad_turret(s).is_some())
         });
@@ -1860,7 +1949,7 @@ impl World {
                 }
             }
             if handed > 0 {
-                let whose = if me.team == Team::Player { "ours" } else { "theirs" };
+                let whose = if me.team == Team::Player { "ours" } else if me.team.friendly() { "our allies'" } else { "theirs" };
                 self.say(format!("{handed} more went over with the pad: {whose} now"));
             }
             let (x, y) = (self.entities[s].x, self.entities[s].y);
@@ -1869,8 +1958,7 @@ impl World {
             (t.x, t.y, t.home) = (x, y, (x, y));
             self.entities.push(t);
         }
-        let who = if me.team == Team::Player { "We captured" } else { "Enemy captured" };
-        self.say(format!("{who} a {}", kind.replace('_', " ")));
+        self.say(format!("{} captured a {}", me.team.whose().0, kind.replace('_', " ")));
         true
     }
 
@@ -1954,8 +2042,6 @@ impl World {
         cx < self.width && self.lava.get(cy * self.width + cx).copied().unwrap_or(false)
     }
 
-    /// Lava burns what drives into it, and volcanoes throw bombs onto their
-    /// cones (Calvary's own; see `LAVA_DPS`).
     /// A Nephilim: asleep until stirred; awake, after the nearest thing of
     /// any other army, on foot over anything, stamping when in reach (true
     /// while it is).
@@ -2233,6 +2319,17 @@ impl World {
         })
     }
 
+    /// Strength left in cell `i`'s sea ice (0: no ice there).
+    #[cfg(test)]
+    pub fn ice_at(&self, i: usize) -> f32 {
+        self.ice[i]
+    }
+
+    /// The ice that is no longer whole: (cell, what is left of it, 0 to 1).
+    pub fn broken_so_far(&self) -> Vec<(usize, f32)> {
+        self.ice.iter().enumerate().filter(|(_, &s)| s < 0.0 || (s > 0.0 && s < ICE_STRENGTH)).map(|(i, &s)| (i, s.max(0.0) / ICE_STRENGTH)).collect()
+    }
+
     /// Open water where sea ice broke.
     fn broken_ice(&self, x: f32, y: f32) -> bool {
         if x < 0.0 || y < 0.0 || x as usize >= self.width {
@@ -2242,6 +2339,8 @@ impl World {
         i < self.ice.len() && self.ice[i] < 0.0
     }
 
+    /// Lava burns what drives into it, and volcanoes throw bombs onto their
+    /// cones (Calvary's own; see `LAVA_DPS`).
     fn step_lava(&mut self, dt: f32) {
         for j in 0..self.entities.len() {
             let e = &self.entities[j];
@@ -2292,7 +2391,11 @@ impl World {
                 if team == Team::Player {
                     self.radio("narrative/building_captured_22khz.mp3");
                 }
-                self.say(if team == Team::Player { "We have the relic! Bring it home" } else { "The enemy has the relic!" });
+                self.say(match team {
+                    Team::Player => "We have the relic! Bring it home",
+                    Team::Allies => "Our allies have the relic",
+                    _ => "The enemy has the relic!",
+                });
                 // the carrier heads home (a supply truck keeps to its road);
                 // whoever else was going for it goes back to its road
                 if self.entities[c].class == Class::Vehicle && self.entities[c].kind != "car" {
@@ -2306,7 +2409,7 @@ impl World {
                     if j != c && self.entities[j].order == Order::Move(rx, ry) {
                         let (x, y, team) = (self.entities[j].x, self.entities[j].y, self.entities[j].team);
                         self.entities[j].order = Order::Route;
-                        self.entities[j].next_node = self.nearest_node(x, y, team, true);
+                        self.entities[j].next_node = self.join_road(x, y, team, false);
                     }
                 }
                 continue;
@@ -2498,7 +2601,9 @@ impl World {
         let was_alive = self.entities[j].alive && self.entities[j].hp > 0.0;
         self.hurt_inner(j, amount);
         let e = &self.entities[j];
-        if by_stank && was_alive && !e.alive && e.team.hostile(Team::Player) {
+        // (only for what is `DANGEROUS`: a base is worth nothing,
+        // `g1_player_piece_class::notify_damage` in `objs/stank.cpp`)
+        if by_stank && was_alive && !e.alive && e.team.hostile(Team::Player) && e.dangerous() {
             let before = self.upgrade_level();
             let score = match e.class {
                 Class::EnemyTank => balance::unit("stank").map_or(0, |s| s.cost),
@@ -2533,13 +2638,19 @@ impl World {
             if self.entities[k].class == Class::Relic && self.entities[k].carrier == Some(j) {
                 let relic = &mut self.entities[k];
                 (relic.carrier, relic.team, relic.x, relic.y) = (None, Team::Neutral, x, y);
-                self.say(if team == Team::Player { "We lost the relic: it is on the ground" } else { "The enemy dropped the relic" });
+                self.say(if team == Team::Player { "We lost the relic: it is on the ground".into() } else { format!("{} dropped the relic", team.whose().0) });
             }
         }
         if class == Class::PlayerTank {
             // the supertank respawns at the HQ while lives remain
             let e = &mut self.entities[j];
             e.hp = e.max_hp;
+            // the next one does not burn on, nor do rockets after this one
+            // follow it home
+            self.burns.retain(|b| b.0 != j);
+            for b in &mut self.bolts {
+                b.target = b.target.filter(|&t| t != j);
+            }
             self.blasts.push(Blast { x, y, power: 2.5, snow: false });
             self.sound("explosion/generic.mp3", Some((x, y)), 1.0);
             self.radio("narrative/supertank_lost_22khz.mp3");
@@ -2569,13 +2680,14 @@ impl World {
         }
         log::info!("destroyed {team:?} {kind}");
         if class == Class::Bridge {
-            self.say(if team == Team::Player { "Our bridge is down" } else { "Enemy bridge destroyed" });
+            self.say(if team.friendly() { "Our bridge is down" } else { "Enemy bridge destroyed" });
             return;
         }
         // whether that decides the battle is the map's rules' call (`check_rules`)
         match (class, team) {
             (Class::Hq, Team::Enemy) => self.say("Enemy base destroyed!"),
             (Class::Hq, Team::Player) => self.say("Our base has been destroyed."),
+            (Class::EnemyTank, Team::Allies) => self.say("Our allies lost their supertank"),
             (Class::EnemyTank, _) => self.say("Enemy supertank destroyed!"),
             (_, Team::Enemy | Team::Rival | Team::Watchers) if class != Class::Vehicle => self.say(format!("Destroyed enemy {}", kind.replace('_', " "))),
             (_, Team::Player) if class != Class::Vehicle => self.say(format!("Lost our {}", kind.replace('_', " "))),
@@ -2608,11 +2720,12 @@ impl World {
     }
 
     /// The enemy nearest (x, y) within `reach`: a right-click attack target.
-    pub fn enemy_at(&self, x: f32, y: f32, reach: f32) -> Option<usize> {
+    /// `on_map`: pointed at on the strategy map, which hides what is in the fog.
+    pub fn enemy_at(&self, x: f32, y: f32, reach: f32, on_map: bool) -> Option<usize> {
         self.entities
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.is_target() && e.team.hostile(Team::Player) && self.seen(e))
+            .filter(|(_, e)| e.is_target() && e.team.hostile(Team::Player) && if on_map { self.on_radar(e) } else { self.seen(e) })
             .map(|(i, e)| (i, (e.x - x).hypot(e.y - y) - e.radius()))
             .filter(|&(_, d)| d <= reach)
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -2634,7 +2747,7 @@ impl World {
                 }
                 Command::Resume => {
                     let (x, y, team) = (self.entities[i].x, self.entities[i].y, self.entities[i].team);
-                    self.entities[i].next_node = self.nearest_node(x, y, team, true);
+                    self.entities[i].next_node = self.join_road(x, y, team, flies(&self.entities[i].kind));
                     Order::Route
                 }
             };
@@ -3477,5 +3590,123 @@ mod sim {
         }
         let dead: Vec<String> = w.entities.iter().filter(|e| !e.alive && e.class != Class::Vehicle).map(|e| format!("{:?} {}", e.team, e.kind)).collect();
         println!("structures destroyed: {dead:?}");
+    }
+
+    fn mission(n: usize) -> World {
+        World::from_level(&crate::cmap::parse(crate::campaign::MISSIONS[n - 1].map).unwrap().0)
+    }
+
+    fn put(w: &mut World, kind: &str, team: Team, x: f32, y: f32) -> usize {
+        let mut e = Entity::shown(kind, Class::Vehicle, team, 100.0);
+        (e.x, e.y, e.order) = (x, y, Order::Hold);
+        w.entities.push(e);
+        w.entities.len() - 1
+    }
+
+    #[test]
+    fn engineers_leave_an_allys_buildings_and_the_keyhole_alone() {
+        let mut w = mission(30);
+        let bank = w.entities.iter().position(|e| e.class == Class::Bank && e.team == Team::Allies).unwrap();
+        let (x, y) = (w.entities[bank].x, w.entities[bank].y);
+        let man = put(&mut w, "engineer", Team::Player, x + 1.0, y);
+        w.step(1.0 / 30.0);
+        assert!(w.entities[bank].team == Team::Allies && w.entities[man].alive);
+        // the last mission is won by destroying the keyhole, not by a clerk
+        let mut w = mission(40);
+        let k = w.entities.iter().position(|e| e.kind == "keyhole").unwrap();
+        let (x, y) = (w.entities[k].x, w.entities[k].y);
+        put(&mut w, "engineer", Team::Player, x + 1.5, y);
+        w.step(1.0 / 30.0);
+        assert!(w.entities[k].team == Team::Watchers && w.outcome == Outcome::Playing);
+    }
+
+    #[test]
+    fn a_base_earns_the_supertank_nothing() {
+        let mut w = World::from_level(&Level::parse(LEVELS[0].data).unwrap());
+        for class in [Class::Garage, Class::Bank, Class::Airbase] {
+            if let Some(i) = w.find(class, Team::Enemy) {
+                w.hurt_by(i, 1e6, true);
+                assert!(!w.entities[i].alive);
+            }
+        }
+        assert_eq!((w.points, w.upgrade_level()), (0, 0));
+        let i = put(&mut w, "peon_tank", Team::Enemy, 50.0, 50.0);
+        w.hurt_by(i, 1e6, true);
+        assert!(w.points > 0);
+    }
+
+    #[test]
+    fn a_new_supertank_does_not_burn_nor_draw_the_rockets_meant_for_the_last() {
+        let mut w = World::from_level(&Level::parse(LEVELS[0].data).unwrap());
+        let me = w.player_tank.unwrap();
+        w.burns.push((me, 40.0, 20, false));
+        w.bolts.push(Bolt { target: Some(me), speed: 1.0, weapon: "guided_missile", ..Bolt::shown(0.0, 0.0) });
+        w.hurt_by(me, 1e6, false);
+        assert_eq!(w.lives, START_LIVES - 1);
+        assert!(w.burns.is_empty() && w.bolts[0].target.is_none());
+    }
+
+    #[test]
+    fn nothing_on_the_ground_joins_an_air_route() {
+        for n in [15, 17] {
+            let w = mission(n);
+            assert!(w.nodes.iter().any(|m| m.air), "mission {n} has an air route");
+            for y in 0..w.blocked.len() / w.width {
+                for x in 0..w.width {
+                    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                    if w.ground_free(x, y) {
+                        assert!(w.join_road(x, y, Team::Player, false).is_none_or(|n| !w.nodes[n].air));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_repairer_stays_put_and_mends() {
+        let mut w = mission(23);
+        let r = w.entities.iter().position(|e| e.kind == "repairer" && e.team == Team::Player).unwrap();
+        let (x, y) = (w.entities[r].x, w.entities[r].y);
+        let i = put(&mut w, "peon_tank", Team::Player, x + 1.5, y);
+        w.entities[i].hp = 40.0;
+        for _ in 0..90 {
+            w.step(1.0 / 30.0);
+        }
+        assert_eq!((w.entities[r].x, w.entities[r].y), (x, y));
+        assert!((60.0..=75.0).contains(&w.entities[i].hp), "{}", w.entities[i].hp);
+    }
+
+    #[test]
+    fn the_strategy_map_gives_no_target_it_does_not_show() {
+        let w = World::from_level(&Level::parse(LEVELS[0].data).unwrap());
+        let hq = &w.entities[w.find(Class::Hq, Team::Enemy).unwrap()];
+        assert!(w.fogged(hq.x, hq.y));
+        assert!(w.enemy_at(hq.x, hq.y, 1.0, true).is_none() && w.enemy_at(hq.x, hq.y, 1.0, false).is_some());
+    }
+
+    /// Roads run over open ground, but for gaps meant for bridgers, rubble
+    /// and a clipped corner; the original's own river on Piraeus apart.
+    #[test]
+    fn roads_do_not_cross_rock_or_water() {
+        for m in crate::campaign::MISSIONS.iter().filter(|m| m.number != 15) {
+            let w = mission(m.number as usize);
+            for a in w.nodes.iter().filter(|n| !n.air) {
+                for t in ARMIES {
+                    for b in a.links(t).iter().map(|&b| &w.nodes[b]).filter(|b| !b.air) {
+                        let d = (b.x - a.x).hypot(b.y - a.y);
+                        let steps = (d / 0.1).ceil() as usize;
+                        let off = (0..=steps)
+                            .filter(|&k| {
+                                let t = k as f32 / steps.max(1) as f32;
+                                let (x, y) = (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+                                !w.ground_free(x, y) && !w.rubble_at(x, y, 0.5) && !w.nodes.iter().any(|g| g.bridge_spot && (g.x - x).hypot(g.y - y) < 1.5)
+                            })
+                            .count() as f32
+                            * 0.1;
+                        assert!(off < 1.5, "{}: {t:?} ({}, {}) to ({}, {}): {off:.1} cells", m.title, a.x, a.y, b.x, b.y);
+                    }
+                }
+            }
+        }
     }
 }

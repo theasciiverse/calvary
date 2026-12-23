@@ -50,14 +50,17 @@ for k, rx in enumerate(ROADS_X):
     roads.node(f"m{k}", rx, 50.5)
     roads.node(f"b{k}b", rx, CHAINS[1], bridge=True)
     roads.node(f"n{k}", rx, 20.5)
-for n, x, y in [("camp", 58.5, 88.5), ("eu", 62.5, 12.5), ("finn", 98.5, 86.5)]:
+for n, x, y in [("camp", 58.5, 88.5), ("eu", 62.5, 12.5), ("finn", 98.5, 86.5),
+                # round the lakes that lie across the straight way
+                ("esker1", 30.5, 55.5), ("esker2", 46.5, 55.5), ("esker3", 80.5, 53.5), ("shore1", 70.5, 90.5), ("shore2", 85.5, 90.5)]:
     roads.node(n, x, y)
 for k in range(3):
-    roads.ours("camp", f"s{k}", f"b{k}a", f"m{k}", f"b{k}b", f"n{k}", "eu")
+    way = ["shore1", "shore2"] if k == 2 else []
+    roads.ours("camp", *way, f"s{k}", f"b{k}a", f"m{k}", f"b{k}b", f"n{k}", "eu")
 roads.ours("finn", "s2")
 # a cross road between the chains, along the esker
-roads.ours("m0", "m1")
-roads.ours("m2", "m1")
+roads.ours("m0", "esker1", "esker2", "m1")
+roads.ours("m2", "esker3", "m1")
 
 m = Map("lakes", W, H)
 LEGEND = [
