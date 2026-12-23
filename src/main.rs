@@ -2,6 +2,7 @@ mod audio;
 mod campaign;
 mod balance;
 mod chase;
+mod debris;
 mod cmap;
 mod editor;
 mod film;

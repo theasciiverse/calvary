@@ -160,6 +160,8 @@ struct Stand<'a> {
     loaded: bool,
     pal: sprites::Palette,
     hit: bool,
+    /// Times its kit's scale.
+    size: f32,
 }
 
 /// The outline round some points, anticlockwise.
@@ -182,9 +184,23 @@ fn outline(mut p: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
     out
 }
 
-/// Darken the bare land inside an outline on the map: every pixel of land
-/// near it on screen is taken back to the spot it shows.
+/// Darken the bare land inside an outline on the map.
 fn shadow(f: &mut Frame, g: &Game, v: &View, ring: &[(f32, f32)]) {
+    spots(f, g, v, ring, |f, i, _, (mx, my)| {
+        let inside = (0..ring.len()).all(|k| {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            (b.0 - a.0) * (my - a.1) - (b.1 - a.1) * (mx - a.0) >= 0.0
+        });
+        if inside && !f.shaded[i] {
+            f.px[i] = shade(f.px[i], 0.58);
+            f.shaded[i] = true;
+        }
+    });
+}
+
+/// Every pixel of bare land on screen near these points of the map, with its
+/// depth and the spot on the map it shows.
+fn spots(f: &mut Frame, g: &Game, v: &View, ring: &[(f32, f32)], mut each: impl FnMut(&mut Frame, usize, f32, (f32, f32))) {
     let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
     for &(x, y) in ring {
         // the ground may rise or fall between the corners
@@ -201,18 +217,85 @@ fn shadow(f: &mut Frame, g: &Game, v: &View, ring: &[(f32, f32)]) {
         for x in clip(x0, f.w)..clip(x1.ceil(), f.w) {
             let i = y * f.w + x;
             let z = f.land[i];
-            if f.depth[i] != z || z > FAR || f.shaded[i] {
+            if f.depth[i] != z || z > FAR {
                 continue;
             }
             let side = (x as f32 + 0.5 - f.w as f32 / 2.0) * z / v.focal;
             let (mx, my) = (v.cam.0 + hx * z - hy * side, v.cam.1 + hy * z + hx * side);
-            let inside = (0..ring.len()).all(|k| {
-                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
-                (b.0 - a.0) * (my - a.1) - (b.1 - a.1) * (mx - a.0) >= 0.0
-            });
-            if inside {
-                f.px[i] = shade(f.px[i], 0.58);
-                f.shaded[i] = true;
+            each(f, i, z, (mx, my));
+        }
+    }
+}
+
+/// How deep the keyhole can be seen into, and how far its light falls round it.
+const PIT: f32 = 3.4;
+const PIT_LIGHT: f32 = 3.2;
+
+/// The keyhole's pit, which the ground has no way to be: every pixel over its
+/// mouth is followed on down to the wall or the bottom, and lit from below.
+/// It gets the depth of what it shows, so a giant climbing out stands in it.
+/// (The dig's shaft is one too, square and dark.)
+fn pit(f: &mut Frame, g: &Game, v: &View, e: &crate::world::Entity) {
+    let dig = e.kind == "digsite";
+    let mouth = |dx: f32, dy: f32| if dig { dx.abs().max(dy.abs()) < 0.6 } else { sprites::in_keyhole(dx, dy) };
+    let pulse = 0.5 + 0.5 * (g.time * 1.7).sin();
+    let ground = g.terrain.height(e.x, e.y) * RELIEF;
+    let r = PIT_LIGHT;
+    let ring = [(e.x - r, e.y - r), (e.x + r, e.y - r), (e.x + r, e.y + r), (e.x - r, e.y + r)];
+    let glow: Rgb = if e.flash > 0.0 { (220, 200, 255) } else { (126, 58, 255) };
+    let far = |c: Rgb, z: f32| mix(c, SKY_LOW, (z.max(0.0) / FAR).powf(1.4));
+    let light = |c: Rgb, k: f32| mix(c, (glow.0 as f32, glow.1 as f32, glow.2 as f32), k);
+    spots(f, g, v, &ring, |f, i, z, (mx, my)| {
+        let (dx, dy) = (mx - e.x, my - e.y);
+        if !mouth(dx, dy) {
+            if dig {
+                return;
+            }
+            // its light on the ground round it
+            let k = 1.0 - (dx.hypot(dy) - 1.2).max(0.0) / (PIT_LIGHT - 1.2);
+            if k > 0.0 {
+                f.px[i] = light(f.px[i], k * k * (0.35 + 0.25 * pulse));
+            }
+            return;
+        }
+        // on from the eye through that spot, down to a wall or the bottom
+        let (ax, ay, az) = (mx - v.cam.0, my - v.cam.1, ground - v.cam.2);
+        let down = (-az).max(0.05);
+        let step = 0.04 / ax.hypot(ay).max(down).max(1e-3);
+        let mut t = 0.0;
+        while t * down < PIT && mouth(dx + ax * t, dy + ay * t) {
+            t += step;
+        }
+        let deep = (t * down / PIT).min(1.0);
+        let c = if dig {
+            // sand and then stone, down into the dark
+            shade(if t * down < 0.5 { (168, 142, 104) } else { (118, 100, 80) }, (1.0 - deep * 1.4).max(0.05))
+        } else if deep >= 1.0 {
+            mix((150, 84, 255), (178.0, 130.0, 255.0), pulse)
+        } else {
+            // courses of stone, darkest at the lip
+            let course = (t * down / 0.42).floor();
+            let k = 0.75 + 0.25 * (course * 2.3).sin();
+            light(shade((62, 50, 70), k), ((0.2 + 2.6 * deep) * (0.75 + 0.3 * pulse)).min(1.0))
+        };
+        f.px[i] = far(c, z);
+        f.depth[i] = z * (1.0 + t);
+    });
+    if dig {
+        return;
+    }
+    // and a shaft of its light standing over it, behind what is in front
+    let Some((sx, sy, z)) = project(v, e.x, e.y, ground) else { return };
+    let (half, tall) = (1.0 * v.focal / z, 4.5 * v.focal / z);
+    let far = 1.0 - (z / FAR).powf(1.4);
+    for y in (sy - tall).max(0.0) as usize..(sy.max(0.0) as usize).min(f.h) {
+        let up = (sy - y as f32) / tall;
+        for x in (sx - half).max(0.0) as usize..((sx + half).max(0.0) as usize).min(f.w) {
+            let i = y * f.w + x;
+            let side = (x as f32 + 0.5 - sx) / half;
+            if f.depth[i] > z {
+                let k = (1.0 - side * side).max(0.0) * (1.0 - up).powf(1.5);
+                f.px[i] = light(f.px[i], k * (0.3 + 0.2 * pulse) * far);
             }
         }
     }
@@ -224,7 +307,8 @@ const SHADOW: (f32, f32) = (0.42, 0.47);
 /// Draw a model and its shadow. Returns where it was put, or None when
 /// there is no model for its kind.
 fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
-    let kit = models::kit(s.kind)?;
+    let mut kit = models::kit(s.kind)?;
+    kit.scale *= s.size;
     let half = kit.half();
     // vehicles lie on the slope they are on; what is built stands upright
     let slope = if s.lift == 0.0 && s.rolls { lie(g, s.x, s.y, half.0 * 0.7) } else { (0.0, 0.0) };
@@ -248,6 +332,7 @@ fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
     parts.extend(kit.turret.iter().map(|&m| (m, ring.turned(s.turret), true)));
     match s.kind {
         "helicopter" => parts.push(("heli_blades", place.turned(g.time * 14.0), false)),
+        "base_launcher" => parts[0].1 = place.turned(s.turret),
         "supergun" => parts.push(("supergun_barrel", place.turned(s.turret).from(models::MORTAR).raised(models::MORTAR_PITCH), true)),
         "moneyplane" if s.loaded => parts.push(("moneycrate", place.from(models::CRATE), false)),
         // the deck it carries is in map cells, unlike the rest of it
@@ -257,28 +342,64 @@ fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
         }
         _ => {}
     }
-    put(f, g, v, &parts, ground, eye_at[2], &s.pal, s.hit);
+    put(f, g, v, &parts, ground, eye_at[2], &s.pal, flash(s.hit));
     Some(place)
 }
 
 /// Draw a Nephilim, on its feet or climbing out of the ground.
 fn draw_giant(f: &mut Frame, g: &Game, v: &View, e: &crate::world::Entity, pal: &sprites::Palette) {
     let ground = g.terrain.height(e.x, e.y) * RELIEF;
+    // out of the keyhole: up first, then over its edge
+    let edge = ((1.0 - e.pose.up) / 0.6).clamp(0.0, 1.0);
+    let (x, y) = (e.x + e.pose.from.0 * edge, e.y + e.pose.from.1 * edge);
     // a dead one lies as the ground does
     let flat = e.pose.down.min(1.0);
     let slope = if flat > 0.0 { lie(g, e.x + e.heading.cos(), e.y + e.heading.sin(), 1.2) } else { (0.0, 0.0) };
     let slope = (slope.0 * flat, slope.1 * flat);
-    let place = Place::new([e.x, e.y, ground], e.heading, slope, 1.0);
+    let place = Place::new([x, y, ground], e.heading, slope, 1.0);
     let z = v.from_eye(place.at)[2];
     if (-2.0..FAR).contains(&z) {
-        put(f, g, v, &models::giant(place, e.pose, e.odometer, e.cooldown), ground, z, pal, e.flash > 0.0);
+        put(f, g, v, &models::giant(place, e.pose, e.odometer, e.cooldown), ground, z, pal, flash(e.flash > 0.0));
     }
+}
+
+/// How something's colors are changed.
+#[derive(Clone, Copy, PartialEq)]
+enum Tint {
+    Plain,
+    Hit,
+    Burnt,
+}
+
+fn flash(hit: bool) -> Tint {
+    if hit { Tint::Hit } else { Tint::Plain }
+}
+
+/// A piece of something destroyed: tumbling, or lying on the ground on
+/// whichever side is down, and sinking at the end.
+fn draw_piece(f: &mut Frame, g: &Game, v: &View, p: &crate::debris::Piece) {
+    let ground = g.terrain.height(p.x, p.y) * RELIEF;
+    let slope = if p.lies { lie(g, p.x, p.y, 0.5) } else { (0.0, 0.0) };
+    let mut place = Place::new([p.x, p.y, ground + p.z], p.heading, slope, p.scale).raised(p.pitch);
+    let z = v.from_eye(place.at)[2];
+    if !(-1.0..FAR).contains(&z) {
+        return;
+    }
+    let model = models::get(p.model);
+    let low = model.corners(&place).map(|c| c[2]).fold(f32::MAX, f32::min) - ground;
+    if p.lies || low < 0.0 {
+        place.at[2] -= low.min(0.0);
+    }
+    let tall = (model.hi[2] - model.lo[2]) * p.scale;
+    place.at[2] -= (1.0 - p.left / 2.0).max(0.0) * (tall + 0.1);
+    let tint = if p.model.starts_with("chunk_") || p.model == "moneycrate" { Tint::Plain } else { Tint::Burnt };
+    put(f, g, v, &[(p.model, place, false)], ground, z, &palette(Team::Scenery), tint);
 }
 
 /// Draw a model's parts and the shadow of them all on the ground, `z` ahead
 /// of the eye.
 #[allow(clippy::too_many_arguments)]
-fn put(f: &mut Frame, g: &Game, v: &View, parts: &[(&str, Place, bool)], ground: f32, z: f32, pal: &sprites::Palette, hit: bool) {
+fn put(f: &mut Frame, g: &Game, v: &View, parts: &[(&str, Place, bool)], ground: f32, z: f32, pal: &sprites::Palette, tint: Tint) {
     // far off a shadow is less than a pixel
     if z < 40.0 {
         let mut fall = Vec::new();
@@ -294,7 +415,11 @@ fn put(f: &mut Frame, g: &Game, v: &View, parts: &[(&str, Place, bool)], ground:
     let eye = [v.cam.0, v.cam.1, v.cam.2];
     for (name, at, turret) in parts {
         models::get(name).faces(at, pal, *turret, eye, |pts, c| {
-            let c = if hit { shade(c, 1.6) } else { c };
+            let c = match tint {
+                Tint::Plain => c,
+                Tint::Hit => shade(c, 1.6),
+                Tint::Burnt => mix(c, (54.0, 44.0, 40.0), 0.8),
+            };
             let c = mix(c, SKY_LOW, fog);
             let mut seen = [[0.0; 3]; 4];
             for (p, &q) in seen.iter_mut().zip(pts) {
@@ -531,7 +656,10 @@ fn scene(g: &Game, v: &View) -> Frame {
         }
     };
 
-    for e in &g.world.entities {
+    for e in g.world.entities.iter().filter(|e| e.alive && matches!(e.kind.as_str(), "keyhole" | "digsite") && project(e.x, e.y, 0.0).is_some()) {
+        pit(&mut f, g, v, e);
+    }
+    for (n, e) in g.world.entities.iter().enumerate() {
         if e.class == Class::PlayerTank || !g.world.seen(e) {
             continue;
         }
@@ -547,14 +675,14 @@ fn scene(g: &Game, v: &View) -> Frame {
             continue;
         }
         let alive = e.alive;
-        if !alive && matches!(e.class, Class::Vehicle | Class::EnemyTank | Class::Plane) {
+        // units leave their pieces (`debris`); what is cleared away, nothing
+        if !alive && matches!(e.class, Class::Vehicle | Class::EnemyTank | Class::Plane | Class::Prop | Class::Relic | Class::Bridge | Class::Pad) {
             continue;
         }
         let pal = palette(e.team);
         let k = e.kind.as_str();
         let (half, tall, lift, front, top): (f32, f32, f32, Rgb, Rgb) = match e.class {
             Class::PlayerTank => continue,
-            _ if !alive => (e.radius() * 0.7, 0.25, 0.0, (70, 64, 58), (96, 88, 80)),
             Class::Hq => (1.5, 0.7, 0.0, pal.body, pal.front),
             Class::Airbase if k == "aircraftcarrier" => (1.85, 0.6, 0.0, (88, 92, 100), (120, 124, 132)),
             Class::Tower if k == "battleship" => (1.15, 0.7, 0.0, (98, 102, 110), (150, 154, 160)),
@@ -574,12 +702,9 @@ fn scene(g: &Game, v: &View) -> Frame {
             Class::Vehicle | Class::EnemyTank => (e.radius() * 0.9, 0.55, 0.0, pal.body, pal.turret),
             Class::Prop if k == "jerustemple1" => (0.5, 1.0, 0.0, (176, 154, 116), (198, 176, 136)),
             Class::Prop if k == "templebigfull3x4" => (1.8, 0.45, 0.0, (176, 160, 128), (212, 200, 172)),
-            Class::Prop if k == "rubble" => (1.6, 0.6, 0.0, (120, 104, 86), (150, 132, 108)),
             Class::Prop if k.starts_with("jeruswall") => (1.0, 1.5, 0.0, (170, 146, 108), (196, 172, 130)),
-            Class::Prop if k == "reindeer" => (0.22, 0.4, 0.0, (112, 84, 58), (150, 120, 90)),
             Class::Prop if k == "francecastle" => (1.45, 1.6, 0.0, (226, 222, 208), (92, 102, 120)),
             Class::Prop if k == "cathedral" => (3.5, 2.6, 0.0, (190, 182, 162), (104, 146, 126)),
-            Class::Prop if k == "cornice" => (1.6, 0.5, 0.8, (196, 208, 222), (246, 249, 252)),
             Class::Prop if k.contains("wall") => (0.6, 0.7, 0.0, (150, 106, 84), (172, 124, 98)),
             Class::Prop if k.contains("palm") || k.contains("tree") => (0.3, 1.6, 0.0, (52, 120, 56), (80, 160, 70)),
             Class::Prop if k.contains("house") || k.contains("build") => (0.5, 0.8, 0.0, (222, 212, 192), (204, 98, 72)),
@@ -592,13 +717,27 @@ fn scene(g: &Game, v: &View) -> Frame {
         };
         // (a laid bridge is an entity of the kind that laid it)
         let shape = if e.class == Class::Bridge { "bridge" } else { k };
-        let model = if alive { models::kit(shape) } else { None };
+        let shape = match (alive, k) {
+            (true, _) => shape,
+            (false, "keyhole") => "keyhole_shut",
+            (false, _) => "wreck",
+        };
+        let model = models::kit(shape);
+        // a ruin is as big as what stood there
+        let size = if shape == "wreck" { e.radius() * 0.8 } else { 1.0 };
         let (half, tall) = model.map_or((half, tall), |m| (m.half().0.min(1.5), m.tall()));
         let (front, top) = if e.flash > 0.0 { (shade(front, 1.6), shade(top, 1.6)) } else { (front, top) };
         if model.is_some() {
-            draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank) || k.starts_with("giant_"), loaded: e.crates > 0, pal, hit: e.flash > 0.0 });
+            draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank) || k.starts_with("giant_"), loaded: e.crates > 0, pal, hit: e.flash > 0.0, size });
         } else if k == "nephilim" && alive {
             draw_giant(&mut f, g, v, e, &pal);
+        } else if k == "reindeer" && alive {
+            let ground = g.terrain.height(e.x, e.y) * RELIEF;
+            let place = Place::new([e.x, e.y, ground], e.heading, lie(g, e.x, e.y, 0.25), 1.1);
+            let z = v.from_eye(place.at)[2];
+            if (0.0..FAR).contains(&z) {
+                put(&mut f, g, v, &models::reindeer(place, e.pose.stride, e.odometer, g.time, n as f32 * 2.4), ground, z, &pal, Tint::Plain);
+            }
         } else {
             boxed(&mut f, e.x, e.y, lift, half, tall, front, top);
         }
@@ -620,13 +759,18 @@ fn scene(g: &Game, v: &View) -> Frame {
         }
     }
 
+    for p in &g.debris.pieces {
+        draw_piece(&mut f, g, v, p);
+    }
+
     // the supertank in front of the camera: hull, turret, barrel along the aim
     let t = &g.tank;
     let hit = g.world.player_tank.is_some_and(|i| g.world.entities[i].flash > 0.0);
     let base = g.terrain.height(t.x, t.y) * RELIEF;
     let aim = t.aim();
     // (in first person only the barrel, running out ahead of the eye)
-    let place = if v.first { None } else { draw_model(&mut f, g, v, &Stand { kind: "stank", x: t.x, y: t.y, heading: t.heading, turret: t.turret, lift: 0.0, rolls: true, loaded: false, pal: sprites::PLAYER, hit }) };
+    let gone = g.world.player_tank.is_some_and(|i| !g.world.entities[i].alive);
+    let place = if v.first || gone { None } else { draw_model(&mut f, g, v, &Stand { kind: "stank", x: t.x, y: t.y, heading: t.heading, turret: t.turret, lift: 0.0, rolls: true, loaded: false, pal: sprites::PLAYER, hit, size: 1.0 }) };
     // a point on the gun, this far out from the turret's middle: it tilts
     // with the hull it sits on
     let gun = |d: f32| match &place {
@@ -641,7 +785,7 @@ fn scene(g: &Game, v: &View) -> Frame {
     // distance, so it tapers into the scene instead of stepping
     let (from, to) = (0.05f32, 1.55f32);
     let steps = if v.first { 400 } else { 64 };
-    for k in 0..=steps {
+    for k in 0..if gone { 0 } else { steps + 1 } {
         let kk = k as f32 / steps as f32;
         let d = from + (to - from) * kk;
         let [x, y, zw] = gun(d);
@@ -698,7 +842,7 @@ fn scene(g: &Game, v: &View) -> Frame {
     }
     for p in &g.particles {
         let kk = p.life / p.max_life;
-        let ground = g.terrain.height(p.x, p.y) * RELIEF + (1.0 - kk) * 1.2;
+        let ground = g.terrain.height(p.x, p.y) * RELIEF + (1.0 - kk) * p.rise;
         if let Some((sx, sy, z)) = project(p.x, p.y, ground) {
             let c = if p.hot {
                 (255, (90.0 + 165.0 * kk) as u8, (40.0 * kk) as u8)
@@ -903,6 +1047,57 @@ mod tests {
         let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
         ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
         std::fs::write(out.join("sheet-fallen.ppm"), ppm).unwrap();
+
+        // the keyhole with giants on their way out, shut, and a herd
+        g.world.entities.clear();
+        for (x, kind, alive) in [(44.0, "keyhole", true), (50.5, "keyhole", true), (57.0, "keyhole", false)] {
+            let mut e = crate::world::Entity::shown(kind, Class::Tower, Team::Watchers, 5000.0);
+            (e.x, e.y, e.alive) = (x, 64.0, alive);
+            g.world.entities.push(e);
+        }
+        for (a, up) in [(2.4f32, 0.35), (0.3, 0.75)] {
+            let mut e = crate::world::Entity::shown("nephilim", Class::Vehicle, Team::Watchers, 1500.0);
+            (e.x, e.y, e.heading) = (50.5 + a.cos() * 2.6, 64.0 + a.sin() * 2.6, a);
+            e.pose = Pose { up, from: (-a.cos() * 2.1, -a.sin() * 2.1), ..Pose::default() };
+            g.world.entities.push(e);
+        }
+        for k in 0..10 {
+            let mut e = crate::world::Entity::shown("reindeer", Class::Prop, Team::Scenery, 100.0);
+            (e.x, e.y) = (45.8 + (k % 5) as f32 * 2.0, 70.5 + (k / 5) as f32 * 1.7);
+            (e.heading, e.odometer, e.pose.stride) = (0.5, k as f32 * 0.16, (k / 5) as f32);
+            g.world.entities.push(e);
+        }
+        let f = scene(&g, &v);
+        let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+        ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
+        std::fs::write(out.join("sheet-keyhole.ppm"), ppm).unwrap();
+
+        // what else is ours, what is left of things, and a tank in pieces
+        g.world.entities.clear();
+        let kinds = [("relic", 0), ("cornice", 0), ("rubble", 0), ("digsite", 0), ("building_duomo", 0), ("carcass", 1), ("garage", 1), ("turret", 1), ("base_launcher", 1), ("repairer", 1)];
+        for (k, (kind, row)) in kinds.into_iter().enumerate() {
+            let class = match kind {
+                "garage" => Class::Garage,
+                "turret" | "base_launcher" => Class::Tower,
+                _ => Class::Prop,
+            };
+            let mut e = crate::world::Entity::shown(kind, class, Team::Enemy, 100.0);
+            (e.x, e.y, e.heading) = (41.6 + (k % 5) as f32 * 4.2, 68.0 - row as f32 * 5.0, if kind == "cornice" { 1.2 } else { -2.2 });
+            e.alive = !matches!(kind, "garage" | "turret");
+            g.world.entities.push(e);
+        }
+        for (k, kind) in ["peon_tank", "rocket_tank", "helicopter", "tank_buster", "engineer", "stank"].into_iter().enumerate() {
+            g.debris.scatter(kind, (41.0 + k as f32 * 3.8, 59.0), 0.0, 0.6, false);
+        }
+        for tick in 0..90 {
+            g.step_particles();
+            if tick == 14 || tick == 89 {
+                let f = scene(&g, &v);
+                let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+                ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
+                std::fs::write(out.join(format!("sheet-wrecks{tick}.ppm")), ppm).unwrap();
+            }
+        }
     }
 
     /// `cargo test --release chase_frame_time -- --ignored --nocapture`:

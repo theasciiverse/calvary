@@ -93,9 +93,9 @@ impl Recorder {
         let _ = writeln!(self.text, "t {} {} {} {} {} {} {} {player}", q(g.time), q(g.chase_heading), q(t.x), q(t.y), q(t.heading), q(t.turret), q(t.flash));
         for (i, e) in g.world.entities.iter().enumerate() {
             let mut state = format!("{} {} {} {} {} {} {}", q(e.x), q(e.y), q(e.heading), q(e.turret), q(e.hp), e.alive as u8, q(e.flash));
-            if e.kind == "nephilim" {
+            if matches!(e.kind.as_str(), "nephilim" | "reindeer") {
                 // how it holds itself
-                let _ = write!(state, " {} {} {} {} {} {} {}", e.asleep as u8, q(e.pose.up), q(e.pose.stride), q(e.pose.stamp), q(e.odometer), q(e.cooldown), q(e.pose.down));
+                let _ = write!(state, " {} {} {} {} {} {} {} {} {}", e.asleep as u8, q(e.pose.up), q(e.pose.stride), q(e.pose.stamp), q(e.odometer), q(e.cooldown), q(e.pose.down), q(e.pose.from.0), q(e.pose.from.1));
             }
             if i >= self.seen.len() {
                 self.seen.push(None);
@@ -289,7 +289,8 @@ impl Film {
                 // (films from before 2026-12-23 have no poses)
                 if let Some(&[asleep, up, stride, stamp, odometer, cooldown, down]) = v.get(7..14) {
                     e.asleep = asleep != 0.0;
-                    e.pose = Pose { up, stride, stamp, down };
+                    let from = v.get(14..16).map_or((0.0, 0.0), |f| (f[0], f[1]));
+                    e.pose = Pose { up, stride, stamp, down, from };
                     (e.odometer, e.cooldown) = (odometer, cooldown);
                 }
             }

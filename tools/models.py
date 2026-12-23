@@ -62,7 +62,11 @@ ARMY = {
     "battleship": (r"$^", r"scararm"),
     "aircraftcarrier": (r"$^", r"topside"),
 }
-SCENERY = """greecehouses1 greecehouses2 greecehouses3 ruinsruin ruinsruin2 building2squnderconst
+SCENERY = """chunk_supertankbase chunk_supertanktop chunk_peon_body chunk_peon_turret chunk_peon_barrel
+    chunk_missiletruck_body chunk_missiletruck_launcher chunk_missiletruck_tread chunk_chopper_body
+    chunk_chopper_tail chunk_chopper_blade chunk_trike_body chunk_trike_wheels chunk_trike_tread
+    chunk_engineer_front chunk_engineer_rear chunk_engineer_tire garage_charred repair_base repair_turret repair_boom
+    greecehouses1 greecehouses2 greecehouses3 ruinsruin ruinsruin2 building2squnderconst
     buildwarehouseloadingdock ruinsonepillar silobigfull2x2 ruinswall1 ruinswall2 ruinswall3 ruinstwopillar
     ruinstwopillar2 cabin_small deco_barrerblock jeruswallfull1 jeruswallfull2 bigwhitetent armycratebig armycratesml
     onelargecrate threelargecrates ruinsoneonly ruinstwoonly ruinscorner ruinspad greeceship1 greecetug deco_oilwell
@@ -84,6 +88,8 @@ def mean_rgb(stem):
 def fresh(c, stem):
     """A building's colour: a texture's mean is duller than the texture, so
     it gets some of its light and colour back; roof tiles are terracotta."""
+    if stem == "charredvehicle":  # near black, and its shapes would not show
+        return (66, 54, 49)
     if stem.startswith("tiletop"):
         return (204, 98, 72)
     grey = sum(c) / 3
@@ -256,6 +262,133 @@ def giant_bones():
     yield "giant_rib", lone
 
 
+def heap(colors, n, radius, high):
+    """A heap of broken stone."""
+    s = Shape()
+    for i in range(n):
+        a, r = i * 2.4, radius * math.sqrt(i / n)
+        size, z = 0.62 - 0.32 * i / n, high * (1 - 0.87 * r / radius) + 0.03 * (i * 5 % 3)
+        x, y = r * math.cos(a), r * math.sin(a)
+        side, top = colors[i % len(colors)], colors[(i + 1) % len(colors)]
+        s.prism(side, top, ring(x, y, size, 4 + i % 2, a), -0.2, z, taper=0.6)
+        if i % 2:  # five sides have no lid of their own
+            lid = ring(x, y, size * 0.6, 5, a)
+            for k in range(1, 4):
+                s.poly(top, (*lid[0], z), (*lid[k], z), (*lid[k + 1], z))
+    return s
+
+
+def more():
+    """The rest of what is Calvary's own, map cells."""
+    yield "rubble", heap(["own 150 132 108", "own 120 104 86", "own 178 160 132", "own 104 91 76"], 24, 1.6, 0.65)
+
+    gold, deep, light = "own 214 168 58", "own 158 116 40", "own 255 226 140"
+    box = Shape()  # a relic in its shrine: a gabled gold box on feet
+    for x in (-0.26, 0.18):
+        for y in (-0.16, 0.08):
+            box.box(deep, deep, x, x + 0.08, y, y + 0.08, 0, 0.07)
+    box.box(gold, light, -0.28, 0.28, -0.18, 0.18, 0.07, 0.3)
+    for y in (-0.19, 0.19):  # arcading along the sides
+        for x in (-0.2, -0.05, 0.1):
+            box.poly(deep, (x, y, 0.1), (x + 0.1, y, 0.1), (x + 0.1, y, 0.25), (x, y, 0.25))
+    for side in (1, -1):
+        box.poly(light, (-0.3, side * 0.2, 0.3), (0.3, side * 0.2, 0.3), (0.3, 0, 0.47), (-0.3, 0, 0.47))
+    for x in (-0.28, 0.28):
+        box.poly(gold, (x, -0.18, 0.3), (x, 0.18, 0.3), (x, 0, 0.45))
+    box.box(light, light, -0.02, 0.02, -0.02, 0.02, 0.45, 0.62)
+    box.box(light, light, -0.02, 0.02, -0.07, 0.07, 0.53, 0.57)
+    yield "relic", box
+
+    lip = Shape()  # a cornice: a wave of snow about to break, downhill along x
+    snow, under = "own 244 248 252", "own 168 186 208"
+    outline = [(-0.9, -0.2), (-0.35, 0.42), (0.15, 0.62), (0.5, 0.5), (0.42, 0.36), (0.12, 0.3), (-0.05, -0.2)]
+    cuts = []
+    for i in range(7):
+        y = -1.75 + 3.5 * i / 6
+        k = math.sqrt(max(0.05, 1 - (y / 1.85) ** 2)) * (1 + 0.06 * (i * 3 % 4 - 1.5))
+        cuts.append([(x * k - 0.1 * (1 - k), y, z * k) for x, z in outline])
+    for a, b in zip(cuts, cuts[1:]):
+        for j in range(len(outline) - 1):
+            lip.poly(snow if j < 3 else under, a[j], a[j + 1], b[j + 1], b[j])
+    for end in (cuts[0], cuts[-1]):
+        for j in range(1, len(outline) - 1):
+            lip.poly(under, end[0], end[j], end[j + 1])
+    yield "cornice", lip
+
+    wood, plank, sand = "own 120 90 58", "own 160 126 84", ["own 196 170 126", "own 176 150 110"]
+    dig = Shape()  # the dig: a shored shaft, its winch and what came out of it
+    for x0, x1, y0, y1 in [(-0.75, 0.75, -0.75, -0.6), (-0.75, 0.75, 0.6, 0.75), (-0.75, -0.6, -0.6, 0.6), (0.6, 0.75, -0.6, 0.6)]:
+        dig.box(wood, plank, x0, x1, y0, y1, -0.2, 0.1)
+    for y in (-0.68, 0.6):
+        dig.box(wood, plank, -0.04, 0.04, y, y + 0.08, 0, 1.0)
+    dig.box(wood, plank, -0.05, 0.05, -0.72, 0.72, 1.0, 1.1)
+    dig.box("own 90 84 78", "own 110 104 96", -0.09, 0.09, -0.16, 0.16, 0.9, 1.0)
+    for x, y, r in [(1.35, 0.4, 0.55), (1.25, -0.6, 0.42), (-1.3, -0.5, 0.5)]:
+        dig.prism(sand[0], sand[1], ring(x, y, r, 7, r), -0.1, r * 0.8, taper=0)
+    yield "digsite", dig
+
+    duomo = Shape()  # Turin's: white front, the Shroud's chapel domed behind, brick campanile
+    white, tile, brick, lead = "own 226 220 206", "own 186 104 76", "own 168 112 86", "own 112 122 130"
+    duomo.gable(white, tile, -0.9, 0.45, -0.38, 0.38, 0.62, 0.86)
+    duomo.prism(white, white, ring(0.75, 0, 0.48, 8, math.pi / 8), 0, 0.95)
+    duomo.prism(lead, lead, ring(0.75, 0, 0.5, 8, math.pi / 8), 0.95, 1.3, taper=0.62)
+    duomo.prism(lead, lead, ring(0.75, 0, 0.31, 8, math.pi / 8), 1.3, 1.55, taper=0.4)
+    duomo.prism(white, lead, ring(0.75, 0, 0.12, 4), 1.55, 1.8, taper=0)
+    duomo.box(brick, brick, -0.95, -0.65, 0.5, 0.8, 0, 1.55)
+    duomo.prism(white, lead, [(-0.93, 0.52), (-0.67, 0.52), (-0.67, 0.78), (-0.93, 0.78)], 1.55, 1.85, taper=0)
+    for y in (-0.2, -0.05, 0.1):
+        duomo.poly("own 92 74 62", (-0.905, y, 0), (-0.905, y + 0.1, 0), (-0.905, y + 0.1, 0.26), (-0.905, y, 0.26))
+    yield "building_duomo", duomo
+
+
+def keyhole():
+    """The broken paving round the pit (`sprites::in_keyhole` is its shape),
+    and the heap of stone that is left once it is closed; map cells."""
+    crust = ["own 74 62 80", "own 92 78 96", "own 60 50 68"]
+    rim = Shape()
+    n = 15
+    for i in range(n):
+        a0, a1 = math.tau * i / n + 0.03, math.tau * (i + 1) / n - 0.03
+        h, inner, outer = 0.06 + 0.04 * (i * 7 % 4), 1.5 + 0.05 * (i * 5 % 3), 1.95 + 0.08 * (i * 3 % 4)
+        at = lambda r, a: (r * math.cos(a), r * math.sin(a))
+        slab = [at(inner, a0), at(outer, a0), at(outer, a1), at(inner, a1)]
+        rim.prism(crust[i % 3], crust[(i + 1) % 3], slab, -0.3, h, taper=0.93)
+    yield "keyhole_rim", rim
+    yield "keyhole_shut", heap(crust, 16, 1.35, 0.62)
+
+
+def reindeer():
+    """A reindeer in parts, map cells, looking along x: `models::reindeer`
+    puts them together."""
+    coat, dark, pale, horn = "own 122 92 64", "own 84 62 44", "own 216 206 188", "own 206 190 158"
+    body = Shape()  # from the middle of the belly line
+    body.loft(pale, [(-0.29, y, z) for y, z in [(-0.06, 0.06), (0.06, 0.06), (0.06, 0.2), (-0.06, 0.2)]],
+              [(-0.2, y, z) for y, z in [(-0.1, 0.0), (0.1, 0.0), (0.1, 0.25), (-0.1, 0.25)]])
+    body.loft(coat, [(-0.2, y, z) for y, z in [(-0.1, 0.0), (0.1, 0.0), (0.1, 0.25), (-0.1, 0.25)]],
+              [(0.16, y, z) for y, z in [(-0.11, -0.04), (0.11, -0.04), (0.1, 0.27), (-0.1, 0.27)]])
+    body.loft(pale, [(0.16, y, z) for y, z in [(-0.11, -0.04), (0.11, -0.04), (0.1, 0.27), (-0.1, 0.27)]],
+              [(0.27, y, z) for y, z in [(-0.05, 0.05), (0.05, 0.05), (0.05, 0.22), (-0.05, 0.22)]])
+    yield "reindeer_body", body
+    head = Shape()  # neck and head from the withers, antlers swept up
+    head.loft(pale, [(0.02, y, z) for y, z in [(-0.06, -0.1), (0.06, -0.1), (0.05, 0.06), (-0.05, 0.06)]],
+              [(0.17, y, z) for y, z in [(-0.04, 0.1), (0.04, 0.1), (0.04, 0.22), (-0.04, 0.22)]])
+    head.loft(coat, [(0.14, y, z) for y, z in [(-0.05, 0.12), (0.05, 0.12), (0.045, 0.25), (-0.045, 0.25)]],
+              [(0.36, y, z) for y, z in [(-0.03, 0.08), (0.03, 0.08), (0.03, 0.14), (-0.03, 0.14)]])
+    for side in (1, -1):
+        line = [(0.16, 0.03, 0.24), (0.08, 0.12, 0.38), (0.1, 0.2, 0.52), (0.2, 0.2, 0.62)]
+        w = 0.016
+        for (x0, y0, z0), (x1, y1, z1) in zip(line, line[1:]):
+            head.poly(horn, (x0 - w, side * y0, z0), (x0 + w, side * y0, z0), (x1 + w, side * y1, z1), (x1 - w, side * y1, z1))
+            head.poly(horn, (x0, side * y0 - w, z0), (x0, side * y0 + w, z0), (x1, side * y1 + w, z1), (x1, side * y1 - w, z1))
+        head.poly(horn, (0.08, side * 0.12, 0.36), (0.08, side * 0.12, 0.41), (0.24, side * 0.1, 0.44))
+        head.poly(horn, (0.1, side * 0.2, 0.5), (0.1, side * 0.2, 0.55), (-0.03, side * 0.22, 0.62))
+    yield "reindeer_head", head
+    for name, how, a, b, length in [("reindeer_leg", coat, 0.045, 0.03, 0.18), ("reindeer_shank", dark, 0.026, 0.024, 0.18)]:
+        s = Shape()
+        s.loft(how, slab(0, 0, 0.03, a, a * 0.8), slab(0, 0, -length, b, b))
+        yield name, s
+
+
 def nephilim():
     """A Nephilim in parts, map cells, each hung from its own joint and
     looking along x: `models::giant` puts them together in a pose. Gaunt and
@@ -341,6 +474,9 @@ def ours():
 
     yield from nephilim()
     yield from giant_bones()
+    yield from keyhole()
+    yield from reindeer()
+    yield from more()
 
 
 out = ["# Golgotha's models (public domain) and some of ours, baked by tools/models.py"]

@@ -419,16 +419,18 @@ of shallows, softer than a hard edge; it suits sand and rock land best
 - **Models in the follow and first person views (built, 2026-12-23,
   `src/models.rs`):** nearly everything in flat polygons, one colour each,
   after Another Rift's look, from the original's own `.gmod` models: units,
-  aircraft, towers, bases, banks, houses, ruins, ships, Jerusalem. Still
-  billboards: reindeer, relics, cornices, the keyhole,
-  rubble, wrecks and the few props with no `Kit`. `tools/models.py` bakes
+  aircraft, towers, bases, banks, houses, ruins, ships, Jerusalem. A prop
+  with no `Kit` is still a billboard. `tools/models.py` bakes
   them into `data/models.txt`: a polygon keeps its texture's mean colour or
   takes the army's (body, or the lighter mark) at the texture's brightness,
   by the texture names in `ARMY`; buildings get some light and colour back
   (`fresh`); the `pink` colour key is a hole. Our own shapes are in `ours`:
   palms (the original's are see-through pictures on crossed squares),
   pines, the brick wall, the bridge deck, the turret's guns
-  (`aagun_barrels` is empty), the cathedral. To add one: its name in
+  (`aagun_barrels` is empty), the cathedral, and in `more` the relic's
+  shrine, the cornice, rubble, the dig's shaft and Turin's cathedral.
+  Reindeer are jointed (`models::reindeer`): they graze, and gallop when
+  they bolt. To add one: its name in
   `SCENERY` or `ARMY`, and a `Kit` in `kit` (what turns with the gun,
   scale, whether to centre it on its map position as its sprite is; many
   of the original's buildings have their origin in a corner). Fighting
@@ -454,6 +456,23 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   The dead in the digs (`giant_bones`) have the same skull at 4.3 times
   the size, face up and half buried, as their top-down sprites always had
   them: greater than any that still walk.
+- **The keyhole (2026-12-23):** a pit in the shape of a keyhole
+  (`sprites::in_keyhole`, the same from above), which `chase::pit` traces
+  pixel by pixel to its wall or bottom, lit violet from below, with a
+  shaft of light over it so it shows at night. Giants climb out over its
+  edge (`Pose::from`); destroyed, it is a heap of stones. The dig's shaft
+  (`digsite`) is the same code, square and dark. Nothing stops the tank
+  driving over either; it would hang in the air.
+- **Wreckage (2026-12-23, `src/debris.rs`):** after the original's
+  `chunk_explosion`, `carcass` and `structure_death`. A destroyed unit
+  flies into pieces (the original's `chunk_*` models where it has them,
+  else its own model burnt) that bounce, lie smoking and sink after 7 to
+  14 s; a destroyed building leaves the original's `garage_charred` ruin
+  for good, scaled to it. For the views only: no rule reads it, it has its
+  own random numbers so battles play the same, and films show it because
+  playback runs it too. An engineer spent on a capture leaves nothing.
+  `damager` and `particle_emitter` (Cairo), helpers of the original's
+  engine, are no longer put on the field.
 - **Picture modes (built, 2026-11-27, `src/picture.rs`):** every pixel
   view goes through one setting: half blocks (1x2, each pixel its own
   colour, the default), quadrants (2x2), sextants (2x3), octants (2x4,
@@ -712,6 +731,7 @@ tile colours, shading), `src/tank.rs` (supertank physics), `src/world.rs`
 `src/game.rs` (ties the supertank, its shots, the world and particles
 together; bundled levels), `src/sprites.rs` (half-block pixel layer and
 every sprite), `src/models.rs` (the original's 3D models),
+`src/debris.rs` (wreckage and smoke),
 `src/picture.rs` and `src/mosaic.rs` (pixels to cells),
 `src/render.rs` (views, HUD, help), `src/input.rs`,
 `data/levels/` and `data/balance.scm` (verbatim copies from the fork),

@@ -942,8 +942,14 @@ fn paint_jerusalem(layer: &mut PixelLayer, e: &Entity, time: f32) {
     }
 }
 
-/// The keyhole (Calvary's own): a pit under Golgotha, black, with a slot of
-/// light the shape of a keyhole, and a glow that breathes.
+/// Whether a point, from the middle of the keyhole, is over its pit: a round
+/// eye to the north and a slot widening to the south.
+pub fn in_keyhole(dx: f32, dy: f32) -> bool {
+    dx.hypot(dy + 0.5) < 0.88 || ((-0.2..1.35).contains(&dy) && dx.abs() < 0.3 + 0.16 * (dy + 0.2))
+}
+
+/// The keyhole (Calvary's own): a pit under Golgotha in broken paving, the
+/// shape of what it is, and a glow in it that breathes.
 fn paint_keyhole(layer: &mut PixelLayer, e: &Entity, time: f32) {
     let (cx, cy) = (e.x, e.y);
     let pulse = 0.5 + 0.5 * (time * 1.7).sin();
@@ -951,16 +957,15 @@ fn paint_keyhole(layer: &mut PixelLayer, e: &Entity, time: f32) {
     layer.paint(cx, cy, 1.8, |x, y| {
         let (dx, dy) = (x - cx, y - cy);
         let r = dx.hypot(dy);
-        if r > 1.7 {
+        if r > 1.75 {
             return None;
         }
-        let slot = (dx.hypot(dy + 0.25) < 0.32) || (dx.abs() < 0.14 && (-0.1..0.75).contains(&dy));
-        let col = if slot {
-            mix((110, 30, 235), (175, 140, 255), pulse)
-        } else if r > 1.4 {
-            mix((60, 20, 50), (170, 40, 90), pulse * 0.8)
+        let col = if in_keyhole(dx, dy) {
+            // the wall towards the light is in the dark
+            if in_keyhole(dx - 0.12, dy - 0.16) { mix((96, 26, 235), (165, 120, 255), pulse) } else { (22, 14, 34) }
         } else {
-            (8, 6, 10)
+            let slab = (dy.atan2(dx) * 15.0 / std::f32::consts::TAU).floor().rem_euclid(3.0);
+            shade((86, 72, 92), 0.75 + 0.15 * slab)
         };
         Some((if hit { mix(col, (255, 255, 255), 0.5) } else { col }, false))
     });
@@ -1035,6 +1040,24 @@ fn paint_bones(layer: &mut PixelLayer, kind: &str, cx: f32, cy: f32, th: f32) {
             (d.abs() <= 0.12).then_some((if d < -0.03 { shadow } else { BONE }, false))
         }),
     }
+}
+
+/// A piece of a destroyed unit from above, a little north of its place while
+/// it is in the air; it goes as the ground takes it.
+pub fn paint_piece(layer: &mut PixelLayer, p: &crate::debris::Piece) {
+    let m = crate::models::get(p.model);
+    let k = p.scale * (p.left / 2.0).min(1.0);
+    let (hl, hw) = ((m.hi[0] - m.lo[0]) / 2.0 * k * p.pitch.cos().abs().max(0.3), (m.hi[1] - m.lo[1]) / 2.0 * k);
+    let (cx, cy) = (p.x, p.y - p.z * 0.5);
+    let (hx, hy) = (p.heading.cos(), p.heading.sin());
+    layer.paint(cx, cy, hl.hypot(hw), |x, y| {
+        let (dx, dy) = (x - cx, y - cy);
+        let (l, w) = (dx * hx + dy * hy, -dx * hy + dy * hx);
+        if l.abs() > hl || w.abs() > hw {
+            return None;
+        }
+        Some((if w.abs() < hw * 0.4 { (72, 58, 52) } else { (46, 38, 35) }, false))
+    });
 }
 
 /// A thin health bar above anything that has taken damage.

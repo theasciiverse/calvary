@@ -271,7 +271,8 @@ pub enum Command {
     Resume,
 }
 
-/// How a Nephilim holds itself, each from 0 to 1: out of the ground,
+/// How a Nephilim holds itself (and a reindeer, whose `stride` is its
+/// gallop), each from 0 to 1: out of the ground,
 /// striding, stamping; and once dead, fallen (past 1 it sinks, where the ice
 /// has gone from under it). Nothing in the battle depends on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -280,10 +281,12 @@ pub struct Pose {
     pub stride: f32,
     pub stamp: f32,
     pub down: f32,
+    /// Where it began to climb, from where it stands: inside the keyhole.
+    pub from: (f32, f32),
 }
 
 impl Pose {
-    pub const UP: Pose = Pose { up: 1.0, stride: 0.0, stamp: 0.0, down: 0.0 };
+    pub const UP: Pose = Pose { up: 1.0, stride: 0.0, stamp: 0.0, down: 0.0, from: (0.0, 0.0) };
 }
 
 #[derive(Clone, Debug)]
@@ -687,8 +690,9 @@ impl World {
             let team = Team::from_player(o.player);
             let class = match o.kind.as_str() {
                 // `convoy` is the original's unit-grouping object (its table row
-                // is "a dummy entry"), nothing to put on the field
-                "" | "path_object" | "field_camera" | "sfx_obj" | "lightbulb" | "moneycrate" | "tunnel" | "tunnel_entrance" | "convoy" => continue,
+                // is "a dummy entry"), and these others are helpers of its
+                // engine: nothing to put on the field
+                "" | "path_object" | "field_camera" | "sfx_obj" | "lightbulb" | "moneycrate" | "tunnel" | "tunnel_entrance" | "convoy" | "damager" | "particle_emitter" => continue,
                 "volcano" => {
                     volcanoes.push((o.x, o.y, 3.0));
                     continue;
@@ -1006,7 +1010,7 @@ impl World {
         let (gx, gy) = (kx + a.cos() * 2.6, ky + a.sin() * 2.6);
         let mut g = Entity::shown("nephilim", Class::Vehicle, team, NEPHILIM_HEALTH);
         (g.x, g.y, g.heading, g.order, g.home) = (gx, gy, a, Order::Hold, (gx, gy));
-        (g.cooldown, g.pose) = (STOMP_DELAY, Pose::default());
+        (g.cooldown, g.pose) = (STOMP_DELAY, Pose { from: (-a.cos() * 2.1, -a.sin() * 2.1), ..Pose::default() });
         self.entities.push(g);
         self.blasts.push(Blast { x: gx, y: gy, power: 2.2, snow: false });
         self.sound("explosion/generic.mp3", Some((kx, ky)), 1.0);
@@ -2088,6 +2092,8 @@ impl World {
             let (nx, ny) = (x + heading.cos() * speed * dt, y + heading.sin() * speed * dt);
             let free = self.ground_free(nx, ny);
             let e = &mut self.entities[j];
+            let gallop = if threat.is_some() { dt * 4.0 } else { dt * -1.5 };
+            e.pose.stride = (e.pose.stride + gallop).clamp(0.0, 1.0);
             if free {
                 (e.x, e.y) = (nx, ny);
                 e.odometer += speed * dt;
@@ -3062,13 +3068,16 @@ mod rules {
         let deer = w.entities.iter().position(|e| e.kind == "reindeer").unwrap();
         let start = (w.entities[deer].x, w.entities[deer].y);
         assert!(w.entities[giants[0]].pose.up < 0.1 && w.entities[giants[2]].pose == Pose::default(), "only starting to climb out");
-        let mut most = Pose::default();
+        let mut most = Pose::UP;
+        most.up = 0.0;
+        let mut gallop = 0.0f32;
         for _ in 0..(20 * 30) {
             w.step(1.0 / 30.0);
             let p = w.entities[giants[0]].pose;
-            most = Pose { up: most.up.max(p.up), stride: most.stride.max(p.stride), stamp: most.stamp.max(p.stamp), down: 0.0 };
+            gallop = gallop.max(w.entities[deer].pose.stride);
+            most = Pose { up: most.up.max(p.up), stride: most.stride.max(p.stride), stamp: most.stamp.max(p.stamp), ..Pose::UP };
         }
-        assert_eq!(most, Pose { up: 1.0, stride: 1.0, stamp: 1.0, down: 0.0 }, "it rose, walked and stamped");
+        assert_eq!(most, Pose { up: 1.0, stride: 1.0, stamp: 1.0, ..Pose::UP }, "it rose, walked and stamped");
         assert!(!w.entities[peon].alive, "stamped on");
         assert!(w.entities[giants[0]].alive, "and the giant does not drown in the ice it breaks");
         assert!(w.ice.iter().any(|&s| s < 0.0), "a giant's foot goes through the ice");
@@ -3092,6 +3101,7 @@ mod rules {
         assert_eq!(w.entities[g].pose.down, 2.0);
         let (x, y) = (w.entities[deer].x, w.entities[deer].y);
         assert!((x - start.0).hypot(y - start.1) > 0.5, "the reindeer ran");
+        assert!(gallop == 1.0, "at a gallop");
     }
 
     #[test]

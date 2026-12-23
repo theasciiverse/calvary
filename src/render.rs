@@ -234,6 +234,9 @@ fn draw_tactical(f: &mut Frame, area: Rect, g: &Game) {
             }
         }
     }
+    for p in &g.debris.pieces {
+        sprites::paint_piece(&mut layer, p);
+    }
     for e in &w.entities {
         if e.class != Class::PlayerTank && w.seen(e) {
             sprites::paint_health(&mut layer, e);
@@ -249,7 +252,7 @@ fn draw_tactical(f: &mut Frame, area: Rect, g: &Game) {
     let t = &g.tank;
     let hit = w.player_tank.map_or(0.0, |i| w.entities[i].flash);
     let pose = Pose { x: t.x, y: t.y, heading: t.heading, aim: t.aim(), odometer: t.odometer, muzzle: t.flash, hit };
-    if !g.hide_tank {
+    if !g.hide_tank && w.player_tank.is_none_or(|i| w.entities[i].alive) {
         sprites::paint_vehicle(&mut layer, sprites::SUPERTANK, sprites::PLAYER, pose);
     }
     layer.flush(f.buffer_mut(), &g.terrain);

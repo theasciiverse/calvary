@@ -275,6 +275,31 @@ pub fn giant(place: Place, pose: crate::world::Pose, walked: f32, until: f32) ->
     parts
 }
 
+/// The parts of a reindeer: grazing (head down, but for a look round now and
+/// then), or galloping as far as `run` goes. `seed` sets one of a herd apart.
+pub fn reindeer(place: Place, run: f32, walked: f32, time: f32, seed: f32) -> Vec<(&'static str, Place, bool)> {
+    use std::f32::consts::{PI, TAU};
+    let to = |a: f32, b: f32, k: f32| a + (b - a) * k;
+    let phase = walked * 8.0 + seed;
+    let bound = run * 0.07 * phase.sin().abs();
+    let body = place.from([0.0, 0.0, 0.36 + bound]).raised(run * 0.14 * phase.cos());
+    let look = ((time * 0.4 + seed * 1.7).sin() * 4.0 - 2.2).clamp(0.0, 1.0).max(run);
+    let mut parts = vec![
+        ("reindeer_body", body, false),
+        ("reindeer_head", body.from([0.2, 0.0, 0.16]).raised(to(-1.35 + 0.06 * (time * 3.0 + seed).sin(), -0.1, look)), false),
+    ];
+    // walking, legs crosswise; at a gallop the pairs go nearly together
+    for (ahead, side, walks, runs) in [(0.16, 1.0, 0.0, 0.0), (0.16, -1.0, PI, 0.7), (-0.16, 1.0, PI, PI), (-0.16, -1.0, TAU, PI + 0.7)] {
+        let p = phase + to(walks, runs, run);
+        let hip = to(0.3, 0.75, run) * p.sin();
+        let knee = to(0.4, 1.2, run) * p.cos().max(0.0);
+        let leg = body.from([ahead, 0.07 * side, 0.0]).raised(hip);
+        parts.push(("reindeer_leg", leg, false));
+        parts.push(("reindeer_shank", leg.from([0.0, 0.0, -0.17]).raised(-knee), false));
+    }
+    parts
+}
+
 pub fn kit(kind: &str) -> Option<Kit> {
     let k = |hull, turret, scale| Some(Kit { hull, turret, scale, centred: false });
     let c = |hull, scale| Some(Kit { hull, turret: &[], scale, centred: true });
@@ -360,6 +385,18 @@ pub fn kit(kind: &str) -> Option<Kit> {
         "oilwell" => c(&["deco_oilwell"], 0.2),
         "oiltanksandwell" => c(&["deco_oiltanksandwell"], 0.12),
         "toilet" => c(&["toilet"], 0.6),
+        "relic" => k(&["relic"], &[], 1.0),
+        "cornice" => k(&["cornice"], &[], 1.0),
+        "rubble" => k(&["rubble"], &[], 1.0),
+        "digsite" => k(&["digsite"], &[], 1.0),
+        "building_duomo" => k(&["building_duomo"], &[], 1.0),
+        // the original's: the ruin of any building, and a burnt supertank
+        "wreck" => c(&["garage_charred"], 0.1),
+        "carcass" => k(&["chunk_supertankbase"], &[], 0.316),
+        "base_launcher" => k(&["rocket_truck_top"], &[], 0.3),
+        "repairer" => k(&["repair_base"], &["repair_turret", "repair_boom"], 0.1),
+        "keyhole" => k(&["keyhole_rim"], &[], 1.0),
+        "keyhole_shut" => k(&["keyhole_shut"], &[], 1.0),
         "giant_skull" => k(&["giant_skull"], &[], 1.0),
         "giant_spine" => k(&["giant_spine"], &[], 1.0),
         "giant_ribs" => k(&["giant_ribs"], &[], 1.0),

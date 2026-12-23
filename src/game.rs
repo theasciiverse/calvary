@@ -81,9 +81,13 @@ pub struct Particle {
     pub hot: bool,
     /// Powder snow from an avalanche.
     pub snow: bool,
+    /// How high it climbs in its life.
+    pub rise: f32,
 }
 
 pub struct Game {
+    /// What is left of what has been destroyed.
+    pub debris: crate::debris::Debris,
     pub level_index: usize,
     pub terrain: Terrain,
     pub tank: Tank,
@@ -177,6 +181,7 @@ impl Game {
             crosshair: None,
             show_aim: true,
             last_blasts: Vec::new(),
+            debris: Default::default(),
             recording: false,
             campaign: false,
             aim_range: None,
@@ -474,6 +479,8 @@ impl Game {
 
     /// A new supertank rolls out next to the HQ.
     fn respawn(&mut self) {
+        // its burnt hull stays where it was
+        self.debris.scatter("stank", (self.tank.x, self.tank.y), 0.0, self.tank.heading, false);
         let (hx, hy) = self.world.find(Class::Hq, Team::Player).map_or((self.tank.x, self.tank.y), |i| (self.world.entities[i].x, self.world.entities[i].y));
         let (x, y) = spawn_point(&self.terrain, hx + 2.5, hy);
         let heading = self.tank.heading;
@@ -593,11 +600,13 @@ impl Game {
             let v = (0.3 + self.rand()) * 3.0 * power;
             let life = (0.3 + self.rand() * 0.7) * power.max(0.4);
             let hot = !snow && self.rand() < 0.6;
-            self.particles.push(Particle { x, y, vx: a.cos() * v, vy: a.sin() * v, life, max_life: life, hot, snow });
+            self.particles.push(Particle { x, y, vx: a.cos() * v, vy: a.sin() * v, life, max_life: life, hot, snow, rise: 1.2 });
         }
     }
 
+    /// Wreckage and particles, for the views.
     pub fn step_particles(&mut self) {
+        self.debris.step(&self.world.entities, &self.terrain, &mut self.particles);
         self.particles.retain_mut(|p| {
             p.x += p.vx * DT;
             p.y += p.vy * DT;
