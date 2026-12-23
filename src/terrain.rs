@@ -202,6 +202,13 @@ impl Terrain {
         top * (1.0 - fy) + bottom * fy
     }
 
+    /// Flat green ground, to look at models on.
+    #[cfg(test)]
+    pub fn flatten(&mut self) {
+        self.heights.iter_mut().for_each(|h| *h = 0.0);
+        self.cells.iter_mut().for_each(|c| *c = Cell { color: (86, 124, 84), water: false, ..*c });
+    }
+
     /// Height gradient (dh/dx, dh/dy) at a map position.
     pub fn slope(&self, x: f32, y: f32) -> (f32, f32) {
         let e = 0.25;

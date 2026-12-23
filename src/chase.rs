@@ -4,9 +4,9 @@
 //! heightmap, each terrain slice drawn only where it rises above what is
 //! already there. Pixels (in the chosen picture mode, `picture.rs`) carry the real tile colours with hill
 //! shading and distance fog into a sky gradient. What has a model
-//! (`models.rs`: the supertanks, peon tanks, garages, helicopters) is drawn
-//! from it in flat polygons; everything else (other buildings and units,
-//! scenery, shots and blasts) is a billboard. All of it is depth-tested, so
+//! (`models.rs`: nearly everything) is drawn from it in flat polygons; the
+//! rest (our own creatures, bones and relics, shots and blasts) is a
+//! billboard. All of it is depth-tested, so
 //! hills hide what is behind them.
 
 use crate::game::Game;
@@ -49,6 +49,8 @@ struct Frame {
     depth: Vec<f32>,
     /// The bare landscape's depth, for shadows, which fall on nothing else.
     land: Vec<f32>,
+    /// Land already in shadow (shadows do not add up).
+    shaded: Vec<bool>,
 }
 
 impl Frame {
@@ -82,10 +84,8 @@ const NEAR: f32 = 0.35;
 
 impl Frame {
     /// A flat convex polygon, its corners as (across, up, ahead) from the
-    /// eye; `ink` gives each pixel its colour and depth from what is there
-    /// (colour, depth, whether it is bare land) and its own depth, or None
-    /// to leave it.
-    fn polygon(&mut self, v: &View, pts: &[V3], ink: impl Fn(Rgb, f32, bool, f32) -> Option<(Rgb, f32)>) {
+    /// eye, drawn as if it were `nearer` by that much.
+    fn polygon(&mut self, v: &View, pts: &[V3], colour: Rgb, nearer: f32) {
         // cut at the near plane
         let mut cut: Vec<V3> = Vec::with_capacity(pts.len() + 1);
         for (i, &a) in pts.iter().enumerate() {
@@ -122,12 +122,8 @@ impl Frame {
                     if kb < 0.0 || kc < 0.0 || kb + kc > 1.0 {
                         continue;
                     }
-                    let z = 1.0 / (a[2] + (b[2] - a[2]) * kb + (c[2] - a[2]) * kc);
-                    let i = y * self.w + x;
-                    if let Some((c, z)) = ink(self.px[i], self.depth[i], self.depth[i] == self.land[i], z) {
-                        self.px[i] = c;
-                        self.depth[i] = z;
-                    }
+                    let z = 1.0 / (a[2] + (b[2] - a[2]) * kb + (c[2] - a[2]) * kc) - nearer;
+                    self.set(x, y, colour, z);
                 }
             }
         }
@@ -158,51 +154,133 @@ struct Stand<'a> {
     heading: f32,
     turret: f32,
     lift: f32,
+    /// It drives, so it tilts with the ground.
+    rolls: bool,
+    /// A money plane with a crate.
+    loaded: bool,
     pal: sprites::Palette,
     hit: bool,
 }
 
-/// Draw a model and the shadow it stands on (or flies over). Returns where
-/// it was put, or None when there is no model for its kind.
+/// The outline round some points, anticlockwise.
+fn outline(mut p: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    p.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let turn = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+    let half = |points: &mut dyn Iterator<Item = (f32, f32)>| {
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        for c in points {
+            while out.len() >= 2 && turn(out[out.len() - 2], out[out.len() - 1], c) <= 0.0 {
+                out.pop();
+            }
+            out.push(c);
+        }
+        out.pop();
+        out
+    };
+    let mut out = half(&mut p.iter().copied());
+    out.extend(half(&mut p.iter().rev().copied()));
+    out
+}
+
+/// Darken the bare land inside an outline on the map: every pixel of land
+/// near it on screen is taken back to the spot it shows.
+fn shadow(f: &mut Frame, g: &Game, v: &View, ring: &[(f32, f32)]) {
+    let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for &(x, y) in ring {
+        // the ground may rise or fall between the corners
+        for dz in [-0.6, 0.6] {
+            let p = v.from_eye([x, y, g.terrain.height(x, y) * RELIEF + dz]);
+            let z = p[2].max(NEAR);
+            let (sx, sy) = (f.w as f32 / 2.0 + p[0] * v.focal / z, v.horizon - p[1] * v.focal / z);
+            (x0, x1, y0, y1) = (x0.min(sx), x1.max(sx), y0.min(sy), y1.max(sy));
+        }
+    }
+    let clip = |a: f32, n: usize| a.clamp(0.0, n as f32) as usize;
+    let (hx, hy) = (v.heading.cos(), v.heading.sin());
+    for y in clip(y0, f.h)..clip(y1.ceil(), f.h) {
+        for x in clip(x0, f.w)..clip(x1.ceil(), f.w) {
+            let i = y * f.w + x;
+            let z = f.land[i];
+            if f.depth[i] != z || z > FAR || f.shaded[i] {
+                continue;
+            }
+            let side = (x as f32 + 0.5 - f.w as f32 / 2.0) * z / v.focal;
+            let (mx, my) = (v.cam.0 + hx * z - hy * side, v.cam.1 + hy * z + hx * side);
+            let inside = (0..ring.len()).all(|k| {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                (b.0 - a.0) * (my - a.1) - (b.1 - a.1) * (mx - a.0) >= 0.0
+            });
+            if inside {
+                f.px[i] = shade(f.px[i], 0.58);
+                f.shaded[i] = true;
+            }
+        }
+    }
+}
+
+/// How far a shadow falls for each cell of height, away from the light.
+const SHADOW: (f32, f32) = (0.42, 0.47);
+
+/// Draw a model and its shadow. Returns where it was put, or None when
+/// there is no model for its kind.
 fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
     let kit = models::kit(s.kind)?;
-    let (fx, fy) = kit.foot;
-    let level = s.lift > 0.0 || s.kind == "garage";
-    let slope = if level { (0.0, 0.0) } else { lie(g, s.x, s.y, fx * 0.7) };
+    let half = kit.half();
+    // vehicles lie on the slope they are on; what is built stands upright
+    let slope = if s.lift == 0.0 && s.rolls { lie(g, s.x, s.y, half.0 * 0.7) } else { (0.0, 0.0) };
     let ground = g.terrain.height(s.x, s.y) * RELIEF;
     let place = Place::new([s.x, s.y, ground + s.lift], s.heading, slope, kit.scale);
-    let ahead = v.from_eye(place.at)[2];
-    if ahead < -2.0 || ahead > FAR {
+    // nothing of it in view
+    let eye_at = v.from_eye(place.at);
+    let reach = half.0.hypot(half.1) * 1.5 + 0.5;
+    let edge = f.w as f32 / 2.0 / v.focal;
+    if eye_at[2] < -reach || eye_at[2] > FAR || eye_at[0].abs() > eye_at[2].max(0.0) * edge + reach * 1.3 + s.lift {
         return Some(place);
     }
-    // the shadow darkens the ground it falls on, and nothing in front of it
-    let (hx, hy) = (s.heading.cos(), s.heading.sin());
-    let (sx, sy) = (s.x + 0.12 + s.lift * 0.2, s.y + 0.12 + s.lift * 0.2);
-    let corner = |a: f32, b: f32| {
-        let (x, y) = (sx + hx * a - hy * b, sy + hy * a + hx * b);
-        v.from_eye([x, y, g.terrain.height(x, y) * RELIEF])
+    let o = kit.origin();
+    let hull = place.from([-o[0], -o[1], -o[2]]);
+    let mut parts: Vec<(&str, Place, bool)> = kit.hull.iter().map(|&m| (m, hull, false)).collect();
+    let ring = match s.kind {
+        "stank" => place.from(models::STANK_RING),
+        "rocket_tank" => place.from(models::RACK),
+        _ => place,
     };
-    let (a, b) = (fx + 0.06, fy + 0.06);
-    f.polygon(v, &[corner(a, b), corner(a, -b), corner(-a, -b), corner(-a, b)], |c, there, land, z| (land && (there - z).abs() < 0.5 + z * 0.03).then(|| (shade(c, 0.55), there)));
-
-    let fog = (ahead.max(0.0) / FAR).powf(1.4);
+    parts.extend(kit.turret.iter().map(|&m| (m, ring.turned(s.turret), true)));
+    match s.kind {
+        "helicopter" => parts.push(("heli_blades", place.turned(g.time * 14.0), false)),
+        "supergun" => parts.push(("supergun_barrel", place.turned(s.turret).from(models::MORTAR).raised(models::MORTAR_PITCH), true)),
+        "moneyplane" if s.loaded => parts.push(("moneycrate", place.from(models::CRATE), false)),
+        // the deck it carries is in map cells, unlike the rest of it
+        "bridger" => {
+            parts.retain(|p| p.0 != "deck");
+            parts.push(("deck", Place::new(place.point([0.0, 0.0, 1.2]), s.heading, slope, 0.6), false));
+        }
+        _ => {}
+    }
+    // far off a shadow is less than a pixel
+    if eye_at[2] < 40.0 {
+        let mut fall = Vec::new();
+        for (name, at, _) in parts.iter().filter(|p| p.0 != "heli_blades") {
+            fall.extend(models::get(name).corners(at).map(|p| {
+                let up = (p[2] - ground).max(0.0);
+                (p[0] + up * SHADOW.0, p[1] + up * SHADOW.1)
+            }));
+        }
+        shadow(f, g, v, &outline(fall));
+    }
+    let fog = (eye_at[2].max(0.0) / FAR).powf(1.4);
     let eye = [v.cam.0, v.cam.1, v.cam.2];
-    let mut part = |name: &str, place: &Place, turret: bool| {
-        models::get(name).faces(place, &s.pal, turret, eye, |pts, c| {
+    for (name, at, turret) in &parts {
+        models::get(name).faces(at, &s.pal, *turret, eye, |pts, c| {
             let c = if s.hit { shade(c, 1.6) } else { c };
             let c = mix(c, SKY_LOW, fog);
-            let pts: Vec<V3> = pts.iter().map(|&p| v.from_eye(p)).collect();
+            let mut seen = [[0.0; 3]; 4];
+            for (p, &q) in seen.iter_mut().zip(pts) {
+                *p = v.from_eye(q);
+            }
             // a little nearer than it is, so uneven ground does not cut into it
-            f.polygon(v, &pts, |_, there, _, z| (z - 0.15 < there).then_some((c, z - 0.15)));
+            f.polygon(v, &seen[..pts.len().min(4)], c, 0.15);
         });
-    };
-    part(kit.hull, &place, false);
-    if let Some(t) = kit.turret {
-        let ring = if s.kind == "stank" { Place { at: place.point(models::STANK_RING), ..place } } else { place };
-        part(t, &ring.turned(s.turret), true);
-    }
-    if s.kind == "helicopter" {
-        part("heli_blades", &place.turned(g.time * 14.0), false);
     }
     Some(place)
 }
@@ -232,7 +310,7 @@ pub fn camera(g: &Game, heading: f32, up: f32) -> (f32, f32, f32) {
 /// The projection for a view of `area`: horizon row and focal length (in
 /// pixels) and the camera position.
 struct View {
-    /// Square pixels per column (`picture::SQUARE`).
+    /// Square pixels per column (`Picture::square`).
     s: usize,
     w: usize,
     h: usize,
@@ -245,7 +323,7 @@ struct View {
 }
 
 fn view(g: &Game, area: Rect) -> View {
-    let s = crate::picture::SQUARE;
+    let s = crate::picture::current().square();
     let (w, h) = (area.width as usize * s, area.height as usize * 2 * s);
     let focal = (w.max(1) as f32 / 2.0) / (FOV / 2.0).tan();
     if g.view == crate::game::View::First {
@@ -266,7 +344,7 @@ fn view(g: &Game, area: Rect) -> View {
 pub fn pick(g: &Game, area: Rect, col: u16, row: u16) -> (f32, Option<(f32, f32)>) {
     let v = view(g, area);
     let (cx, cy, cz) = v.cam;
-    let a = ((col.saturating_sub(area.x) as f32 + 0.5) * v.s as f32 / v.w.max(1) as f32 - 0.5) * FOV;
+    let a = (((col.saturating_sub(area.x) as f32 + 0.5) * v.s as f32 - v.w as f32 / 2.0) / v.focal).atan();
     let angle = v.heading + a;
     let (rx, ry) = (angle.cos(), angle.sin());
     let py = (row.saturating_sub(area.y) as f32 + 0.5) * 2.0 * v.s as f32;
@@ -284,18 +362,51 @@ pub fn pick(g: &Game, area: Rect, col: u16, row: u16) -> (f32, Option<(f32, f32)
     (angle, None)
 }
 
+/// A pixel of the view, for a point on the map at a height: across, down
+/// and how far ahead, or None when it is out of range.
+fn project(v: &View, x: f32, y: f32, zw: f32) -> Option<(f32, f32, f32)> {
+    let [side, up, fwd] = v.from_eye([x, y, zw]);
+    if !(0.5..=FAR).contains(&fwd) {
+        return None;
+    }
+    Some((v.w as f32 / 2.0 + side * v.focal / fwd, v.horizon - up * v.focal / fwd, fwd))
+}
+
 pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     let v = view(g, area);
+    if v.w == 0 || v.h == 0 {
+        return;
+    }
+    let f = scene(g, &v);
+    // out to the terminal in the chosen picture mode
+    crate::picture::blit_square(buf, area, &f.px, v.s, crate::picture::current());
+
+    // crosshair where the turret points, 12 cells out
+    if !g.show_aim {
+        return;
+    }
+    let (t, aim, sf) = (&g.tank, g.tank.aim(), v.s as f32);
+    let aim_at = (t.x + aim.cos() * 12.0, t.y + aim.sin() * 12.0);
+    let ground = g.terrain.height(aim_at.0, aim_at.1) * RELIEF + 0.5;
+    if let Some((sx, sy, _)) = project(&v, aim_at.0, aim_at.1, ground) {
+        let (cx, cy) = ((sx / sf) as i32, (sy / (2.0 * sf)) as i32);
+        if cx >= 0 && cy >= 0 && (cx as u16) < area.width && (cy as u16) < area.height {
+            if let Some(cell) = buf.cell_mut((area.x + cx as u16, area.y + cy as u16)) {
+                cell.set_char('╋').set_fg(Color::Rgb(255, 180, 40));
+            }
+        }
+    }
+}
+
+/// The whole picture in square pixels.
+fn scene(g: &Game, v: &View) -> Frame {
     let (w, h) = (v.w, v.h);
     // pixel sizes below are for one square pixel a column; `sf` scales them
     let sf = v.s as f32;
-    if w == 0 || h == 0 {
-        return;
-    }
     let heading = v.heading;
     let (horizon, focal) = (v.horizon, v.focal);
     let (cx, cy, cz) = v.cam;
-    let mut f = Frame { w, h, px: vec![(0, 0, 0); w * h], depth: vec![f32::MAX; w * h], land: Vec::new() };
+    let mut f = Frame { w, h, px: vec![(0, 0, 0); w * h], depth: vec![f32::MAX; w * h], land: Vec::new(), shaded: vec![false; w * h] };
 
     // sky
     for y in 0..h {
@@ -310,42 +421,69 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
         }
     }
 
-    // terrain, one ray per column, front to back
+    // terrain, one ray per column, front to back, over the cores in bands of
+    // columns; each band is kept column by column, then laid into the frame
     let (hx, hy) = (heading.cos(), heading.sin());
-    for col in 0..w {
-        let a = ((col as f32 + 0.5) / w as f32 - 0.5) * FOV;
-        let (rx, ry) = ((heading + a).cos(), (heading + a).sin());
-        // project along the view axis so the horizon stays straight
-        let cos_a = a.cos();
-        let mut lowest = h as f32;
-        let mut dist = 0.6;
-        while dist < FAR && lowest > 0.0 {
-            let (x, y) = (cx + rx * dist, cy + ry * dist);
-            let Some(cell) = g.terrain.cell_at(x, y) else {
-                dist += 0.25 + dist * 0.015;
-                continue;
-            };
-            let z = dist * cos_a;
-            let ground = g.terrain.height(x, y) * RELIEF;
-            let sy = horizon + (cz - ground) * focal / z;
-            if sy < lowest {
-                let mut c = g.terrain.shaded(x, y);
-                if cell.water {
-                    // a glint on the water, fixed to the ground
-                    let hsh = ((x * 4.0) as i32).wrapping_mul(73856093) ^ ((y * 4.0) as i32).wrapping_mul(19349663) ^ ((g.time * 3.0) as i32);
-                    if hsh.rem_euclid(29) == 0 {
-                        c = shade(c, 1.5);
+    let march = |from: usize, band: &mut [Option<(Rgb, f32)>]| {
+        for (k, column) in band.chunks_mut(h).enumerate() {
+            // evenly spaced on the screen, not in angle, as everything standing
+            // on the land is projected
+            let a = (((from + k) as f32 + 0.5 - w as f32 / 2.0) / focal).atan();
+            let (rx, ry) = ((heading + a).cos(), (heading + a).sin());
+            // project along the view axis so the horizon stays straight
+            let cos_a = a.cos();
+            let mut lowest = h as f32;
+            let mut dist = 0.6;
+            while dist < FAR && lowest > 0.0 {
+                let (x, y) = (cx + rx * dist, cy + ry * dist);
+                let Some(cell) = g.terrain.cell_at(x, y) else {
+                    dist += 0.25 + dist * 0.015;
+                    continue;
+                };
+                let z = dist * cos_a;
+                let ground = g.terrain.height(x, y) * RELIEF;
+                let sy = horizon + (cz - ground) * focal / z;
+                if sy < lowest {
+                    let mut c = g.terrain.shaded(x, y);
+                    if cell.water {
+                        // a glint on the water, fixed to the ground
+                        let hsh = ((x * 4.0) as i32).wrapping_mul(73856093) ^ ((y * 4.0) as i32).wrapping_mul(19349663) ^ ((g.time * 3.0) as i32);
+                        if hsh.rem_euclid(29) == 0 {
+                            c = shade(c, 1.5);
+                        }
                     }
+                    let c = mix(c, SKY_LOW, (dist / FAR).powf(1.4));
+                    // nearer land is already there below `lowest`
+                    let top = (sy.max(0.0) as usize).min(h);
+                    for p in column[top..].iter_mut().take((lowest as usize).min(h).saturating_sub(top)) {
+                        p.get_or_insert((c, z));
+                    }
+                    lowest = sy;
                 }
-                let fog = (dist / FAR).powf(1.4);
-                let c = mix(c, SKY_LOW, fog);
-                let top = sy.max(0.0) as usize;
-                for py in top..(lowest as usize).min(h) {
-                    f.set(col, py, c, z);
-                }
-                lowest = sy;
+                dist += 0.12 + dist * 0.012;
             }
-            dist += 0.12 + dist * 0.012;
+        }
+    };
+    let mut land: Vec<Option<(Rgb, f32)>> = vec![None; w * h];
+    let threads = if w * h < 20_000 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(8) };
+    // more bands than threads would gain little: columns cost about the same
+    let per = w.div_ceil(threads);
+    std::thread::scope(|sc| {
+        for (i, band) in land.chunks_mut(per * h).enumerate() {
+            let march = &march;
+            if threads == 1 {
+                march(0, band);
+            } else {
+                sc.spawn(move || march(i * per, band));
+            }
+        }
+    });
+    for y in 0..h {
+        for x in 0..w {
+            if let Some((c, z)) = land[x * h + y] {
+                f.px[y * w + x] = c;
+                f.depth[y * w + x] = z;
+            }
         }
     }
 
@@ -353,15 +491,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
 
     // billboards: project a ground point and a height into the view
     let right = (-hy, hx);
-    let project = |x: f32, y: f32, zw: f32| -> Option<(f32, f32, f32)> {
-        let (dx, dy) = (x - cx, y - cy);
-        let fwd = dx * hx + dy * hy;
-        if !(0.5..=FAR).contains(&fwd) {
-            return None;
-        }
-        let side = dx * right.0 + dy * right.1;
-        Some((w as f32 / 2.0 + side * focal / fwd, horizon + (cz - zw) * focal / fwd, fwd))
-    };
+    let project = |x: f32, y: f32, zw: f32| project(v, x, y, zw);
     let fog = |c: Rgb, z: f32| mix(c, SKY_LOW, (z / FAR).powf(1.4));
     // a box standing on the ground: half width, height, front and top colours
     let boxed = |f: &mut Frame, x: f32, y: f32, lift: f32, half: f32, tall: f32, front: Rgb, top: Rgb| {
@@ -435,27 +565,17 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
             Class::Prop if k.contains("ship") || k.contains("tug") => (1.0, 0.6, 0.0, (92, 98, 110), (120, 126, 138)),
             Class::Prop => (0.3, 0.35, 0.0, (150, 150, 140), (176, 176, 166)),
         };
-        let model = if alive { models::kit(k) } else { None };
-        let (half, tall) = model.as_ref().map_or((half, tall), |m| (m.foot.0, m.tall));
+        // (a laid bridge is an entity of the kind that laid it)
+        let shape = if e.class == Class::Bridge { "bridge" } else { k };
+        let model = if alive { models::kit(shape) } else { None };
+        let (half, tall) = model.map_or((half, tall), |m| (m.half().0.min(1.5), m.tall()));
         let (front, top) = if e.flash > 0.0 { (shade(front, 1.6), shade(top, 1.6)) } else { (front, top) };
         if model.is_some() {
-            draw_model(&mut f, g, &v, &Stand { kind: k, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, pal, hit: e.flash > 0.0 });
-        } else if k == "templebigfull3x4" {
-            // the esplanade, the octagon, and the golden dome on it
-            boxed(&mut f, e.x, e.y, 0.0, half, tall, front, top);
-            boxed(&mut f, e.x, e.y, tall, 0.75, 0.9, (70, 110, 168), (90, 130, 190));
-            boxed(&mut f, e.x, e.y, tall + 0.9, 0.42, 0.5, (214, 168, 58), (255, 226, 120));
-        } else if k == "jerustemple1" {
-            boxed(&mut f, e.x, e.y, 0.0, half, tall, front, top);
-            boxed(&mut f, e.x, e.y, tall, 0.28, 0.35, (128, 128, 124), (150, 150, 146));
+            draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank), loaded: e.crates > 0, pal, hit: e.flash > 0.0 });
         } else if k == "nephilim" && alive {
             // a giant: the body, and the pale skull on top
             boxed(&mut f, e.x, e.y, 0.0, half, tall, front, top);
             boxed(&mut f, e.x, e.y, tall, 0.3, 0.55, sprites::BONE, sprites::BONE);
-        } else if k.contains("palm") || k.contains("tree") {
-            // trunk and crown
-            boxed(&mut f, e.x, e.y, 0.0, 0.07, 1.0, (96, 70, 40), (96, 70, 40));
-            boxed(&mut f, e.x, e.y, 0.9, 0.45, 0.6, front, top);
         } else {
             boxed(&mut f, e.x, e.y, lift, half, tall, front, top);
         }
@@ -483,7 +603,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     let base = g.terrain.height(t.x, t.y) * RELIEF;
     let aim = t.aim();
     // (in first person only the barrel, running out ahead of the eye)
-    let place = if v.first { None } else { draw_model(&mut f, g, &v, &Stand { kind: "stank", x: t.x, y: t.y, heading: t.heading, turret: t.turret, lift: 0.0, pal: sprites::PLAYER, hit }) };
+    let place = if v.first { None } else { draw_model(&mut f, g, v, &Stand { kind: "stank", x: t.x, y: t.y, heading: t.heading, turret: t.turret, lift: 0.0, rolls: true, loaded: false, pal: sprites::PLAYER, hit }) };
     // a point on the gun, this far out from the turret's middle: it tilts
     // with the hull it sits on
     let gun = |d: f32| match &place {
@@ -497,7 +617,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     // and rounded (not truncated), as thick as a 0.08-cell tube at its
     // distance, so it tapers into the scene instead of stepping
     let (from, to) = (0.05f32, 1.55f32);
-    let steps = 64;
+    let steps = if v.first { 400 } else { 64 };
     for k in 0..=steps {
         let kk = k as f32 / steps as f32;
         let d = from + (to - from) * kk;
@@ -576,23 +696,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
         }
     }
 
-    // out to the terminal in the chosen picture mode
-    crate::picture::blit_square(buf, area, &f.px, v.s, crate::picture::current());
-
-    // crosshair where the turret points, 12 cells out
-    let aim_at = (t.x + aim.cos() * 12.0, t.y + aim.sin() * 12.0);
-    let ground = g.terrain.height(aim_at.0, aim_at.1) * RELIEF + 0.5;
-    if !g.show_aim {
-        return;
-    }
-    if let Some((sx, sy, _)) = project(aim_at.0, aim_at.1, ground) {
-        let (cx_, cy_) = ((sx / sf) as i32, (sy / (2.0 * sf)) as i32);
-        if cx_ >= 0 && cy_ >= 0 && (cx_ as u16) < area.width && (cy_ as u16) < area.height {
-            if let Some(cell) = buf.cell_mut((area.x + cx_ as u16, area.y + cy_ as u16)) {
-                cell.set_char('╋').set_fg(Color::Rgb(255, 180, 40));
-            }
-        }
-    }
+    f
 }
 
 #[cfg(test)]
@@ -658,13 +762,15 @@ mod tests {
                         let cell = &buf[((x / 8) as u16, (y / 16) as u16)];
                         let ch = cell.symbol().chars().next().unwrap();
                         let bit = (y % 16) * ny / 16 * nx + (x % 8) * nx / 8;
-                        let mask = match p {
-                            crate::picture::Picture::Half => (ch == '▀') as usize,
-                            crate::picture::Picture::Quadrant => QUADRANTS.iter().position(|&c| c == ch).unwrap_or(0),
-                            crate::picture::Picture::Sextant => SEXTANTS.iter().position(|&c| c == ch).unwrap_or(0),
-                            crate::picture::Picture::Octant => OCTANTS.iter().position(|&c| c == ch).unwrap_or(0),
+                        let of = |t: &[char]| t.iter().position(|&c| c == ch).unwrap_or(0) >> bit & 1 == 1;
+                        let ink = match p {
+                            crate::picture::Picture::Half => ch == '▀' && bit == 0,
+                            crate::picture::Picture::Quadrant => of(&QUADRANTS),
+                            crate::picture::Picture::Sextant => of(&SEXTANTS),
+                            crate::picture::Picture::Octant => of(&OCTANTS),
+                            crate::picture::Picture::Mosaic => crate::mosaic::covers(ch, (x % 8) as f64 / 8.0 + 0.0625, (y % 16) as f64 / 16.0 + 0.03125),
                         };
-                        let c = if mask >> bit & 1 == 1 { cell.fg } else { cell.bg };
+                        let c = if ink { cell.fg } else { cell.bg };
                         let Color::Rgb(r, gr, b) = c else { panic!("{c:?}") };
                         ppm.extend([r, gr, b]);
                     }
@@ -673,6 +779,52 @@ mod tests {
             }
         }
         crate::picture::set(crate::picture::Picture::Half);
+    }
+
+    /// `cargo test --release model_sheet -- --ignored`: everything with a
+    /// model on flat ground, as pictures into the folder CHASE_OUT names.
+    #[test]
+    #[ignore]
+    fn model_sheet() {
+        let out = std::path::PathBuf::from(std::env::var("CHASE_OUT").expect("CHASE_OUT=folder"));
+        let sheets: [(&str, f32, &[&str]); 5] = [
+            ("units", 2.6, &["peon_tank", "rocket_tank", "tank_buster", "cobra_tank", "electric_car", "trike", "engineer", "car", "bomb_truck", "bridger", "helicopter", "jet", "bomber", "moneyplane", "stank"]),
+            ("bases", 4.2, &["turret", "tower_missile", "tower_electric", "supergun", "garage", "airbase", "bank", "mainbasepad", "takeover_pad", "bridge"]),
+            ("scenery1", 2.6, &["palmtree1", "palmtree2", "palmtree3", "pinetree", "brickwall", "greecehouses1", "greecehouses2", "greecehouses3", "cabin_small", "bigwhitetent", "armycratebig", "threelargecrates", "deco_barrerblock", "deco_oilwell", "toilet"]),
+            ("scenery2", 2.6, &["ruinsruin", "ruinsonepillar", "ruinstwopillar", "ruinswall1", "ruinswall2", "ruinscorner", "building2squnderconst", "buildwarehouseloadingdock", "silobigfull2x2", "deco_oiltanksandwell", "greclighthouse", "jeruswallfull1", "jerustemple1", "waterpumpbuild", "greecedockfull"]),
+            ("large", 8.0, &["templebigfull3x4", "francecastle", "cathedral", "mainbasefull010698", "aircraftcarrier", "battleship", "greeceship1", "greecetug", "floorpad"]),
+        ];
+        let teams = [Team::Player, Team::Enemy, Team::Rival, Team::Watchers, Team::Allies];
+        for (name, gap, kinds) in sheets {
+            let mut g = Game::new(0).unwrap();
+            g.world.entities.clear();
+            g.world.player_tank = None;
+            g.terrain.flatten();
+            let n = 5.min(kinds.len());
+            for (i, kind) in kinds.iter().enumerate() {
+                let flying = matches!(*kind, "helicopter" | "jet" | "bomber");
+                let class = match *kind {
+                    "bridge" => Class::Bridge,
+                    "moneyplane" => Class::Plane,
+                    _ if name == "units" => Class::Vehicle,
+                    _ => Class::Prop,
+                };
+                let mut e = crate::world::Entity::shown(kind, class, teams[i % 5], 100.0);
+                let (row, col) = (i / n, i % n);
+                e.x = 50.0 + (col as f32 - (n as f32 - 1.0) / 2.0) * gap;
+                e.y = 70.0 - row as f32 * gap * 1.3 - if flying { 1.0 } else { 0.0 };
+                (e.heading, e.turret, e.crates) = (0.7, 0.5, 1);
+                g.world.entities.push(e);
+            }
+            (g.tank.x, g.tank.y) = (50.0, 74.0 + gap * 1.2);
+            g.tank.heading = -std::f32::consts::FRAC_PI_2;
+            let (w, h) = (1280, 720);
+            let v = View { s: 1, w, h, horizon: h as f32 * -0.1, focal: w as f32 / 2.0 / (FOV / 2.0).tan(), cam: (50.0, 70.0 + gap * 3.3, gap * 2.6), heading: -std::f32::consts::FRAC_PI_2, first: true };
+            let f = scene(&g, &v);
+            let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+            ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
+            std::fs::write(out.join(format!("sheet-{name}.ppm")), ppm).unwrap();
+        }
     }
 
     /// `cargo test --release chase_frame_time -- --ignored --nocapture`:
@@ -695,7 +847,13 @@ mod tests {
                     draw(&mut buf, area, &g);
                 }
                 let ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
-                println!("{:>8} {w}x{h}: {ms:.2} ms per frame", p.name());
+                let v = view(&g, area);
+                let t0 = std::time::Instant::now();
+                for _ in 0..n {
+                    std::hint::black_box(scene(&g, &v));
+                }
+                let of = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+                println!("{:>8} {w}x{h}: {ms:.2} ms per frame ({of:.2} the picture)", p.name());
             }
         }
         crate::picture::set(crate::picture::Picture::Half);

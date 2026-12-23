@@ -837,7 +837,7 @@ const HELP: &[(&str, &str)] = &[
     ("[ ]", "previous / next level"),
     ("F1 / H / ?", "this help (the game pauses)"),
     ("F9 / F8", "next music track / sound on or off (start with --mute)"),
-    ("F7", "picture: half blocks, quadrants, sextants, octants"),
+    ("F7", "picture: half blocks to octants, mosaic"),
     ("F3", "game speed: normal, fast (1.5x), faster (2x)"),
     ("L", "follow camera after the hull, or after the turret"),
     ("F12", "record a film of the battle (again to stop; in films/)"),

@@ -89,7 +89,7 @@ impl PixelLayer {
     fn cells(&self, mut each: impl FnMut(usize, usize, &[(Option<Rgb>, bool)])) {
         let (nx, ny) = (self.nx, self.ny);
         let w = self.area.width as usize * nx;
-        let mut sub = [(None, false); 8];
+        let mut sub = [(None, false); picture::MOST];
         for row in 0..self.area.height as usize {
             for col in 0..self.area.width as usize {
                 let mut any = false;
@@ -121,7 +121,7 @@ impl PixelLayer {
 
     fn flush_with(&self, buf: &mut Buffer, ground: impl Fn(f32, f32) -> Rgb) {
         let (nx, ny) = (self.nx, self.ny);
-        let (mut colours, mut weights) = ([(0u8, 0u8, 0u8); 8], [0u32; 8]);
+        let (mut colours, mut weights) = ([(0u8, 0u8, 0u8); picture::MOST], [0u32; picture::MOST]);
         self.cells(|col, row, sub| {
             for (k, &(p, thin)) in sub.iter().enumerate() {
                 let (i, j) = (k % nx, k / nx);

@@ -8,6 +8,9 @@
 //!   terminal that draws `▀` draws these.
 //! - Sextants (Symbols for Legacy Computing, U+1FB00): 2x3, two colours.
 //! - Octants (Unicode 16, U+1CD00): 2x4, two colours, square pixels.
+//! - Mosaic (`mosaic.rs`, from Another Rift): 4x6 samples, two colours, drawn
+//!   with whichever block, sextant or slanted wedge (Symbols for Legacy
+//!   Computing) fits them best, so slopes come out as slopes.
 //!
 //! With more than two pixel colours in a cell, the encoder looks for the pair
 //! of colours that leaves the least error (each pixel goes to the nearer of
@@ -16,6 +19,7 @@
 //! glyph tables are ratatui's (`symbols::pixel`), bits in row-major order,
 //! checked against the Unicode 16 names.
 
+use crate::mosaic;
 use crate::terrain::Rgb;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -29,9 +33,13 @@ pub enum Picture {
     Quadrant,
     Sextant,
     Octant,
+    Mosaic,
 }
 
-pub const ALL: [Picture; 4] = [Picture::Half, Picture::Quadrant, Picture::Sextant, Picture::Octant];
+pub const ALL: [Picture; 5] = [Picture::Half, Picture::Quadrant, Picture::Sextant, Picture::Octant, Picture::Mosaic];
+
+/// The most pixels a cell has in any mode.
+pub const MOST: usize = mosaic::N;
 
 impl Picture {
     /// Pixels per cell, across and down.
@@ -41,6 +49,18 @@ impl Picture {
             Picture::Quadrant => (2, 2),
             Picture::Sextant => (2, 3),
             Picture::Octant => (2, 4),
+            Picture::Mosaic => (mosaic::SX, mosaic::SY),
+        }
+    }
+
+    /// Square pixels per column (and twice as many a row) for views that
+    /// render square pixels first (the follow view); the mode takes the mean
+    /// over its own grid, so half blocks come out smoothed.
+    pub fn square(self) -> usize {
+        if self == Picture::Mosaic {
+            4
+        } else {
+            2
         }
     }
 
@@ -50,6 +70,7 @@ impl Picture {
             Picture::Quadrant => "quadrant",
             Picture::Sextant => "sextant",
             Picture::Octant => "octant",
+            Picture::Mosaic => "mosaic",
         }
     }
 
@@ -59,6 +80,7 @@ impl Picture {
             Picture::Quadrant => "quadrants",
             Picture::Sextant => "sextants",
             Picture::Octant => "octants",
+            Picture::Mosaic => "mosaic",
         }
     }
 
@@ -75,11 +97,6 @@ impl Picture {
         ALL[(ALL.iter().position(|&p| p == self).unwrap_or(0) + ALL.len() - 1) % ALL.len()]
     }
 }
-
-/// Square pixels per column (2x4 a cell) for
-/// views that render square pixels first (the follow view); each mode takes
-/// the mean over its own grid, so half blocks come out smoothed.
-pub const SQUARE: usize = 2;
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
@@ -124,6 +141,11 @@ pub fn encode(p: Picture, sub: &[Rgb], weight: &[u32]) -> (char, Rgb, Rgb) {
 pub fn encode_as(p: Picture, sub: &[Rgb], weight: &[u32], exact: bool) -> (char, Rgb, Rgb) {
     if p == Picture::Half {
         return ('▀', sub[0], sub[1]);
+    }
+    if p == Picture::Mosaic {
+        let (ch, fg, bg) = mosaic::best(sub, weight);
+        let near = |c: Rgb| if exact { sub.iter().copied().min_by_key(|&s| dist(s, c)).unwrap_or(c) } else { c };
+        return (ch, near(fg), near(bg));
     }
     let n = sub.len();
     let mut distinct: [Rgb; 8] = [(0, 0, 0); 8];
@@ -180,7 +202,7 @@ pub fn encode_as(p: Picture, sub: &[Rgb], weight: &[u32], exact: bool) -> (char,
         Picture::Quadrant => QUADRANTS[mask],
         Picture::Sextant => SEXTANTS[mask],
         Picture::Octant => OCTANTS[mask],
-        Picture::Half => unreachable!(),
+        Picture::Half | Picture::Mosaic => unreachable!(),
     };
     (ch, fg, bg)
 }
@@ -199,8 +221,6 @@ pub fn put(buf: &mut Buffer, x: u16, y: u16, cell: (char, Rgb, Rgb)) {
 pub fn blit_square(buf: &mut Buffer, area: Rect, px: &[Rgb], s: usize, p: Picture) {
     let w = area.width as usize * s;
     let (nx, ny) = p.grid();
-    let mut sub = [(0u8, 0u8, 0u8); 8];
-    let ones = [1u32; 8];
     // the square pixels' share of each of the mode's pixels, along one axis
     let spans = |cells: usize, n: usize| -> Vec<Vec<(usize, f32)>> {
         (0..n)
@@ -211,55 +231,90 @@ pub fn blit_square(buf: &mut Buffer, area: Rect, px: &[Rgb], s: usize, p: Pictur
             .collect()
     };
     let (xs, ys) = (spans(s, nx), spans(2 * s, ny));
-    for row in 0..area.height as usize {
-        for col in 0..area.width as usize {
-            for j in 0..ny {
-                for i in 0..nx {
-                    let (mut r, mut g, mut b, mut t) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-                    for &(yk, fy) in &ys[j] {
-                        for &(xk, fx) in &xs[i] {
-                            let c = px[(row * 2 * s + yk) * w + col * s + xk];
-                            let f = fx * fy;
-                            r += c.0 as f32 * f;
-                            g += c.1 as f32 * f;
-                            b += c.2 as f32 * f;
-                            t += f;
-                        }
+    put_all(buf, area, p, |col, row, sub| {
+        for j in 0..ny {
+            for i in 0..nx {
+                let (mut r, mut g, mut b, mut t) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                for &(yk, fy) in &ys[j] {
+                    for &(xk, fx) in &xs[i] {
+                        let c = px[(row * 2 * s + yk) * w + col * s + xk];
+                        let f = fx * fy;
+                        r += c.0 as f32 * f;
+                        g += c.1 as f32 * f;
+                        b += c.2 as f32 * f;
+                        t += f;
                     }
-                    sub[j * nx + i] = ((r / t + 0.5) as u8, (g / t + 0.5) as u8, (b / t + 0.5) as u8);
                 }
+                sub[j * nx + i] = ((r / t + 0.5) as u8, (g / t + 0.5) as u8, (b / t + 0.5) as u8);
             }
-            put(buf, area.x + col as u16, area.y + row as u16, encode(p, &sub[..nx * ny], &ones[..nx * ny]));
+        }
+        true
+    });
+}
+
+/// Encode every cell of `area` that `fill` gives pixels to (it returns
+/// false for a cell with nothing in it), over the cores in bands of rows
+/// where that pays: matching a mosaic cell costs far more than the others.
+/// Returns the cells left out.
+fn put_all(buf: &mut Buffer, area: Rect, p: Picture, fill: impl Fn(usize, usize, &mut [Rgb]) -> bool + Sync) -> Vec<(u16, u16)> {
+    let (cols, rows) = (area.width as usize, area.height as usize);
+    let n = p.grid().0 * p.grid().1;
+    let mut cells = vec![None; cols * rows];
+    if cells.is_empty() {
+        return Vec::new();
+    }
+    let band = |from: usize, part: &mut [Option<(char, Rgb, Rgb)>]| {
+        let mut sub = [(0u8, 0u8, 0u8); MOST];
+        for (k, cell) in part.iter_mut().enumerate() {
+            if fill(k % cols, from + k / cols, &mut sub[..n]) {
+                *cell = Some(encode(p, &sub[..n], &[1; MOST][..n]));
+            }
+        }
+    };
+    let threads = if p == Picture::Mosaic { std::thread::available_parallelism().map_or(1, |n| n.get()).min(8) } else { 1 };
+    let per = rows.div_ceil(threads);
+    if threads == 1 {
+        band(0, &mut cells);
+    } else {
+        std::thread::scope(|sc| {
+            for (i, part) in cells.chunks_mut(per * cols).enumerate() {
+                let band = &band;
+                sc.spawn(move || band(i * per, part));
+            }
+        });
+    }
+    let mut left = Vec::new();
+    for (k, cell) in cells.into_iter().enumerate() {
+        let (x, y) = (area.x + (k % cols) as u16, area.y + (k / cols) as u16);
+        match cell {
+            Some(c) => put(buf, x, y, c),
+            None => left.push((x, y)),
         }
     }
+    left
 }
 
 /// Draw a cell grid from a colour function over the mode's pixels: `at(x,
 /// y)` is given the pixel's centre in half-block pixel units (one per
 /// column across, two per row down) and returns its colour, or None for
 /// nothing there. Cells with nothing anywhere are left to `empty`.
-pub fn blit_fn(buf: &mut Buffer, area: Rect, p: Picture, at: impl Fn(f32, f32) -> Option<Rgb>, mut empty: impl FnMut(&mut Buffer, u16, u16)) {
+pub fn blit_fn(buf: &mut Buffer, area: Rect, p: Picture, at: impl Fn(f32, f32) -> Option<Rgb> + Sync, mut empty: impl FnMut(&mut Buffer, u16, u16)) {
     let (nx, ny) = p.grid();
-    let mut sub = [(0u8, 0u8, 0u8); 8];
-    let ones = [1u32; 8];
-    for row in 0..area.height {
-        for col in 0..area.width {
-            let mut any = false;
-            for j in 0..ny {
-                for i in 0..nx {
-                    let x = col as f32 + (i as f32 + 0.5) / nx as f32;
-                    let y = row as f32 * 2.0 + (j as f32 + 0.5) * 2.0 / ny as f32;
-                    let c = at(x, y);
-                    any |= c.is_some();
-                    sub[j * nx + i] = c.unwrap_or((0, 0, 0));
-                }
-            }
-            if any {
-                put(buf, area.x + col, area.y + row, encode(p, &sub[..nx * ny], &ones[..nx * ny]));
-            } else {
-                empty(buf, area.x + col, area.y + row);
+    let left = put_all(buf, area, p, |col, row, sub| {
+        let mut any = false;
+        for j in 0..ny {
+            for i in 0..nx {
+                let x = col as f32 + (i as f32 + 0.5) / nx as f32;
+                let y = row as f32 * 2.0 + (j as f32 + 0.5) * 2.0 / ny as f32;
+                let c = at(x, y);
+                any |= c.is_some();
+                sub[j * nx + i] = c.unwrap_or((0, 0, 0));
             }
         }
+        any
+    });
+    for (x, y) in left {
+        empty(buf, x, y);
     }
 }
 

@@ -81,7 +81,7 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
 
 - `calvary LEVEL` or `calvary path/to/map.cmap`: straight into a battle
 - `--no-intro` skips the opening, `--mute` starts silent
-- `--picture half|quadrant|sextant|octant`: the picture for this run (see
+- `--picture half|quadrant|sextant|octant|mosaic`: the picture for this run (see
   Picture below)
 - `--speed normal|fast|faster`: the game speed for this run (1x, 1.5x,
   2x); F3 or the title's Speed entry changes it and remembers it
@@ -104,6 +104,10 @@ them, and so does the title menu's Picture entry; the choice is remembered.
   current terminals draw themselves.
 - **Octants**: eight (2x4), square pixels and the sharpest picture, from
   Unicode 16; newer terminals only.
+- **Mosaic**: each cell drawn with the block, sextant or slanted wedge
+  that fits it best, so slopes come out as slopes. Needs a terminal or font
+  with Symbols for Legacy Computing (Unicode 13), and is the most work to
+  draw.
 
 The finer modes keep two colours a character, so where three colours meet
 the encoder keeps the two that matter most (a barrel wins over the ground

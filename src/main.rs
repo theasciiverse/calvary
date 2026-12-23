@@ -11,6 +11,7 @@ mod level;
 mod render;
 mod rules;
 mod models;
+mod mosaic;
 mod picture;
 mod settings;
 mod sprites;
@@ -42,7 +43,7 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // the picture mode: as saved, or `--picture half|quadrant|sextant|octant`
+    // the picture mode: as saved, or `--picture half|quadrant|sextant|octant|mosaic`
     // for this run only
     picture::load();
     settings::load();

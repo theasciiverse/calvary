@@ -416,26 +416,35 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   rad of the middle, faster further out) and the shell lands on the
   ground under it; buttons as in follow mode.
 
-- **Models in the follow and first person views (started, 2026-12-23,
-  `src/models.rs`):** the original's own `.gmod` models in flat polygons,
-  one colour each, after Another Rift's look. So far the supertanks, peon
-  tanks, garages and helicopters, in every battle; the rest are still
-  boxes. `tools/models.py` bakes them into `data/models.txt`: a polygon
-  keeps its texture's mean colour (tracks, glass, iron) or takes the army's
-  colour at the texture's brightness, the lighter one where the original's
-  texture was a `tint`; polygons in the `pink` colour key are holes. To add
-  one: its name in `MODELS`, what `paint` makes of its textures, a `Kit`
-  (buildings keep the original's scale of 0.1, vehicles are as long as
-  their sprites, about 3x the original's). Ground vehicles tilt with the
-  ground, the supertank's gun with them (our own thick barrel over the
-  model's); shadows fall on bare land only. Palm fronds are colour-keyed
-  squares and will need polygons of our own. Mosaic as a fifth F7 mode is
-  the step after (`another-rift/src/mosaic.rs`). Pictures of both views:
-  `CHASE_OUT=folder cargo test --release chase_pictures -- --ignored`.
+- **Models in the follow and first person views (built, 2026-12-23,
+  `src/models.rs`):** nearly everything in flat polygons, one colour each,
+  after Another Rift's look, from the original's own `.gmod` models: units,
+  aircraft, towers, bases, banks, houses, ruins, ships, Jerusalem. Still
+  billboards: Nephilim, bones, reindeer, relics, cornices, the keyhole,
+  rubble, wrecks and the few props with no `Kit`. `tools/models.py` bakes
+  them into `data/models.txt`: a polygon keeps its texture's mean colour or
+  takes the army's (body, or the lighter mark) at the texture's brightness,
+  by the texture names in `ARMY`; buildings get some light and colour back
+  (`fresh`); the `pink` colour key is a hole. Our own shapes are in `ours`:
+  palms (the original's are see-through pictures on crossed squares),
+  pines, the brick wall, the bridge deck, the turret's guns
+  (`aagun_barrels` is empty), the cathedral. To add one: its name in
+  `SCENERY` or `ARMY`, and a `Kit` in `kit` (what turns with the gun,
+  scale, whether to centre it on its map position as its sprite is; many
+  of the original's buildings have their origin in a corner). Fighting
+  things are as big as their sprites, scenery mostly keeps 0.1. Vehicles
+  tilt with the ground, the supertank's gun with it (our own thick barrel
+  over the model's). Shadows are each model's outline cast away from the
+  light, on bare land only. Ground and objects now share one projection
+  (the ground's rays were even in angle, so things slid against it).
+  Pictures: `CHASE_OUT=folder cargo test --release chase_pictures --
+  --ignored` (both views in every mode), `model_sheet` (every model).
 - **Picture modes (built, 2026-11-27, `src/picture.rs`):** every pixel
   view goes through one setting: half blocks (1x2, each pixel its own
-  colour, the default), quadrants (2x2), sextants (2x3) or octants (2x4,
-  square), the last three two colours a cell. F7 in battle and editor,
+  colour, the default), quadrants (2x2), sextants (2x3), octants (2x4,
+  square) or Mosaic (4x6 samples matched to blocks, sextants and slanted
+  wedges, `src/mosaic.rs`, from Another Rift with weights added,
+  2026-12-23), all but the first two colours a cell. F7 in battle and editor,
   the title's Picture entry, `--picture NAME` for one run; saved as
   `picture = NAME` in `settings.txt` beside `campaign.txt`. The encoder
   tries every pair of the cell's colours, keeps the pair with the least
@@ -443,13 +452,14 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   photos) or in the pair itself (sprites, which keep their palette).
   Sprites paint natively at the mode's grid (`PixelLayer`, thin parts
   weigh 6, sprite pixels 2, ground 1); the follow view renders square
-  pixels at 2x4 a cell and area-averages them to the mode's
+  pixels at 2x4 a cell (4x8 for Mosaic) and area-averages them to the mode's
   grid (`blit_square`); the strategy map, globe and pictures sample a
   colour function at each sub-pixel (`blit_fn`). The tactical terrain
   stays Braille contours over tile colours. Glyph tables are ratatui's
   `symbols::pixel`, checked against Python's Unicode 16 names. Follow
-  view frame time (`chase_frame_time`): half 2.8 ms at 160x45, quadrant
-  2.9, sextant 3.5, octant 3.8 (9.5 at 300x100). After the idea in
+  view frame time (`chase_frame_time`), with the ground and Mosaic's cells
+  over up to 8 cores, measured on a busy machine: half 2.7 ms at 160x45
+  and 7.7 at 300x100, octant 3.7 and 12, Mosaic 13 and 25. After the idea in
   `games/aftershock/src/av_half.c` (its luminance split; ours picks
   colour pairs). Ghostty 1.4.0 (David's) draws every glyph the
   octant table uses as its own sprites (checked in its source at the
@@ -687,6 +697,7 @@ tile colours, shading), `src/tank.rs` (supertank physics), `src/world.rs`
 `src/game.rs` (ties the supertank, its shots, the world and particles
 together; bundled levels), `src/sprites.rs` (half-block pixel layer and
 every sprite), `src/models.rs` (the original's 3D models),
+`src/picture.rs` and `src/mosaic.rs` (pixels to cells),
 `src/render.rs` (views, HUD, help), `src/input.rs`,
 `data/levels/` and `data/balance.scm` (verbatim copies from the fork),
 `data/tile_colors.tsv` (generated: name, colour, flags, aliases).

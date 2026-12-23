@@ -1,5 +1,5 @@
 //! The original's own 3D models (`data/models.txt`, baked from its `.gmod`
-//! files by `tools/models.py`), for the follow and first person views: flat
+//! files by `tools/models.py`, with some of our own), for the follow and first person views: flat
 //! polygons, one colour each, in the army's colours.
 
 use crate::sprites::Palette;
@@ -21,6 +21,9 @@ enum Paint {
 pub struct Model {
     verts: Vec<V3>,
     polys: Vec<(Vec<usize>, Paint)>,
+    /// The corners of the box it fills.
+    pub lo: V3,
+    pub hi: V3,
 }
 
 /// Where a model stands: its origin and its axes (ahead, across, up), each
@@ -70,12 +73,30 @@ impl Place {
         Place { ahead: add(ahead, self.across, s), across: add(across, self.ahead, -s), ..self }
     }
 
+    /// Tipped up by `angle` about its own cross axis (a mortar's barrel).
+    pub fn raised(self, angle: f32) -> Place {
+        let (c, s) = (angle.cos(), angle.sin());
+        let ahead = add([0.0; 3], self.ahead, c);
+        let up = add([0.0; 3], self.up, c);
+        Place { ahead: add(ahead, self.up, s), up: add(up, self.ahead, -s), ..self }
+    }
+
+    /// The same axes from another of its points.
+    pub fn from(self, v: V3) -> Place {
+        Place { at: self.point(v), ..self }
+    }
+
     pub fn point(&self, v: V3) -> V3 {
         add(add(add(self.at, self.ahead, v[0]), self.across, v[1]), self.up, v[2])
     }
 }
 
 impl Model {
+    /// Its corners in place.
+    pub fn corners<'a>(&'a self, place: &'a Place) -> impl Iterator<Item = V3> + 'a {
+        self.verts.iter().map(|&v| place.point(v))
+    }
+
     /// Every polygon in place, with its colour: lit from the north west like
     /// the ground, on the side turned to `eye`.
     pub fn faces(&self, place: &Place, pal: &Palette, turret: bool, eye: V3, mut each: impl FnMut(&[V3], Rgb)) {
@@ -114,11 +135,16 @@ fn parse(text: &str) -> Result<HashMap<String, Model>, String> {
             None | Some("#") => {}
             Some("model") => {
                 name = w.get(1).ok_or_else(bad)?.to_string();
-                all.insert(name.clone(), Model { verts: Vec::new(), polys: Vec::new() });
+                all.insert(name.clone(), Model { verts: Vec::new(), polys: Vec::new(), lo: [f32::MAX; 3], hi: [f32::MIN; 3] });
             }
             Some("v") => {
                 let v = [num(1)?, num(2)?, num(3)?];
-                all.get_mut(&name).ok_or_else(bad)?.verts.push(v);
+                let m = all.get_mut(&name).ok_or_else(bad)?;
+                for k in 0..3 {
+                    m.lo[k] = m.lo[k].min(v[k]);
+                    m.hi[k] = m.hi[k].max(v[k]);
+                }
+                m.verts.push(v);
             }
             Some("p") => {
                 let (paint, from) = match w.get(1).copied() {
@@ -146,32 +172,139 @@ pub fn get(name: &str) -> &'static Model {
     &ALL.get_or_init(|| parse(include_str!("../data/models.txt")).expect("bundled models"))[name]
 }
 
-/// A thing the views draw with models: hull, turret, and map cells to one
-/// model unit. Buildings keep the original's 0.1; vehicles are as long as
-/// their sprites, which are larger than the original's.
+/// How the views put something together: the models that stand still, those
+/// that turn with its gun, and map cells to one model unit. Things that
+/// fight are about as big as their sprites, which are mostly larger than the
+/// original's; scenery keeps the original's 0.1 where that can be seen.
+#[derive(Clone, Copy)]
 pub struct Kit {
-    pub hull: &'static str,
-    pub turret: Option<&'static str>,
+    pub hull: &'static [&'static str],
+    pub turret: &'static [&'static str],
     pub scale: f32,
-    /// Height in map cells, for the health bar.
-    pub tall: f32,
-    /// Half its length and width, for the shadow.
-    pub foot: (f32, f32),
+    /// Many of the original's buildings have their origin in a corner of
+    /// their cell; ours stand in the middle, as their sprites do.
+    pub centred: bool,
+}
+
+impl Kit {
+    /// Its height in map cells.
+    pub fn tall(&self) -> f32 {
+        self.hull.iter().chain(self.turret).map(|m| get(m).hi[2]).fold(0.0, f32::max) * self.scale
+    }
+
+    /// Half its length and width in map cells.
+    pub fn half(&self) -> (f32, f32) {
+        let m = get(self.hull[0]);
+        ((m.hi[0] - m.lo[0]) / 2.0 * self.scale, (m.hi[1] - m.lo[1]) / 2.0 * self.scale)
+    }
+
+    /// The point of the model that stands on its map position.
+    pub fn origin(&self) -> V3 {
+        let m = get(self.hull[0]);
+        if self.centred { [(m.lo[0] + m.hi[0]) / 2.0, (m.lo[1] + m.hi[1]) / 2.0, 0.0] } else { [0.0; 3] }
+    }
 }
 
 pub fn kit(kind: &str) -> Option<Kit> {
-    Some(match kind {
-        "stank" => Kit { hull: "supertankbase", turret: Some("supertanktop_full"), scale: 0.316, tall: 0.75, foot: (0.85, 0.58) },
-        "peon_tank" => Kit { hull: "peon_body", turret: Some("peon_turret"), scale: 0.342, tall: 0.42, foot: (0.46, 0.3) },
-        "garage" => Kit { hull: "garage", turret: None, scale: 0.1, tall: 1.7, foot: (1.25, 0.78) },
-        "helicopter" => Kit { hull: "heli_body", turret: None, scale: 0.3, tall: 0.3, foot: (0.55, 0.16) },
-        _ => return None,
-    })
+    let k = |hull, turret, scale| Some(Kit { hull, turret, scale, centred: false });
+    let c = |hull, scale| Some(Kit { hull, turret: &[], scale, centred: true });
+    match kind.strip_prefix("deco_").unwrap_or(kind) {
+        "stank" => k(&["supertankbase"], &["supertanktop_full"], 0.316),
+        "peon_tank" => k(&["peon_body"], &["peon_turret"], 0.342),
+        "rocket_tank" => k(&["rocket_truck"], &["rocket_truck_top"], 0.3),
+        "tank_buster" => k(&["buster_body", "buster_rocket"], &[], 0.3),
+        "cobra_tank" => k(&["super_cobra_body"], &["super_cobra_turret"], 0.245),
+        "electric_car" => k(&["elec_body", "elec_wheel", "elec_gun"], &[], 0.27),
+        "trike" => k(&["trike_body", "trike_wheels"], &[], 0.2),
+        // the original's supply car is the engineer's truck too; ours is larger
+        "engineer" => k(&["engineer_body", "engineer_back_wheels", "engineer_front_wheels"], &[], 0.18),
+        "car" => k(&["engineer_body", "engineer_back_wheels", "engineer_front_wheels"], &[], 0.24),
+        "bomb_truck" => k(&["bomb_truck"], &[], 0.21),
+        "bridger" => k(&["bridger_wheels", "deck"], &[], 0.12),
+        "helicopter" => k(&["heli_body"], &[], 0.3),
+        "jet" => k(&["jet_body", "jet_engines"], &[], 0.27),
+        "bomber" => k(&["bomber"], &[], 0.17),
+        "moneyplane" => k(&["moneyplane"], &[], 0.17),
+        "turret" => k(&["aagun_base"], &["aagun_turret", "aagun_guns"], 0.44),
+        "tower_missile" => k(&["tower_missile_bottom"], &["tower_missile_base", "tower_missile_launcher"], 0.16),
+        "tower_electric" => k(&["tower_electric_bottom"], &["tower_electric_base", "tower_electric_pod", "tower_electric_fingers"], 0.13),
+        "supergun" => k(&["supergun_base"], &[], 0.13),
+        "garage" => k(&["garage"], &[], 0.1),
+        "airbase" => k(&["airbase"], &[], 0.08),
+        "bank" => k(&["bank"], &[], 0.08),
+        "mainbasepad" => k(&["mainbasepad"], &[], 0.3),
+        "takeover_pad" => k(&["takeover_pad"], &[], 0.33),
+        "battleship" => c(&["battleship"], 0.1),
+        "aircraftcarrier" => c(&["aircraftcarrier"], 0.1),
+        "bridge" => k(&["deck"], &[], 1.0),
+
+        "palmtree1" => k(&["palmtree1"], &[], 0.4),
+        "palmtree2" => k(&["palmtree2"], &[], 0.4),
+        "palmtree3" => k(&["palmtree3"], &[], 0.4),
+        "pinetree" => k(&["pinetree"], &[], 1.0),
+        "brickwall" => k(&["brickwall"], &[], 1.0),
+        "cathedral" => k(&["cathedral"], &[], 1.0),
+        "greecehouses1" => c(&["greecehouses1"], 0.1),
+        "greecehouses2" => c(&["greecehouses2"], 0.1),
+        "greecehouses3" => c(&["greecehouses3"], 0.1),
+        "ruinsruin" => c(&["ruinsruin"], 0.1),
+        "ruinsruin2" => c(&["ruinsruin2"], 0.1),
+        "ruinsonepillar" => c(&["ruinsonepillar"], 0.1),
+        "ruinstwopillar" => c(&["ruinstwopillar"], 0.1),
+        "ruinstwopillar2" => c(&["ruinstwopillar2"], 0.1),
+        "ruinsoneonly" => c(&["ruinsoneonly"], 0.1),
+        "ruinstwoonly" => c(&["ruinstwoonly"], 0.1),
+        "ruinscorner" => c(&["ruinscorner"], 0.1),
+        "ruinspad" => c(&["ruinspad"], 0.1),
+        "ruinswall1" => c(&["ruinswall1"], 0.1),
+        "ruinswall2" => c(&["ruinswall2"], 0.1),
+        "ruinswall3" => c(&["ruinswall3"], 0.1),
+        "building2squnderconst" => c(&["building2squnderconst"], 0.1),
+        "buildwarehouseloadingdock" => c(&["buildwarehouseloadingdock"], 0.1),
+        "builduglystuccolittlewin" => c(&["builduglystuccolittlewin"], 0.1),
+        "buildorange2backdoors" => c(&["buildorange2backdoors"], 0.1),
+        "silobigfull2x2" => c(&["silobigfull2x2"], 0.1),
+        "waterpumpbuild" => c(&["waterpumpbuild"], 0.1),
+        "greclighthouse" => c(&["greclighthouse"], 0.15),
+        "greeceship1" => c(&["greeceship1"], 0.1),
+        "greecetug" => c(&["greecetug"], 0.1),
+        "greecedockfull" => c(&["greecedockfull"], 0.1),
+        "dockslant" => c(&["dockslant"], 0.1),
+        "floorpad" => c(&["floorpad"], 0.1),
+        "bridge_end" => c(&["bridge_end"], 0.1),
+        "bridgebeam" => c(&["deco_bridgebeam"], 0.1),
+        "metalbridgepole" => c(&["deco_metalbridgepole"], 0.1),
+        "mainbasefull010698" => c(&["mainbasefull010698"], 0.1),
+        "jeruswallfull1" => c(&["jeruswallfull1"], 0.1),
+        "jeruswallfull2" => c(&["jeruswallfull2"], 0.1),
+        "jerustemple1" => c(&["jerustemple1"], 0.1),
+        "templebigfull3x4" => c(&["templebigfull3x4"], 0.1),
+        "francecastle" => c(&["francecastle"], 0.1),
+        "cabin_small" => c(&["cabin_small"], 0.12),
+        "bigwhitetent" => c(&["bigwhitetent"], 0.19),
+        "armycratebig" => c(&["armycratebig"], 0.28),
+        "armycratesml" => c(&["armycratesml"], 0.28),
+        "onelargecrate" => c(&["onelargecrate"], 0.25),
+        "threelargecrates" => c(&["threelargecrates"], 0.2),
+        "barrerblock" => c(&["deco_barrerblock"], 0.4),
+        "oilwell" => c(&["deco_oilwell"], 0.2),
+        "oiltanksandwell" => c(&["deco_oiltanksandwell"], 0.12),
+        "toilet" => c(&["toilet"], 0.6),
+        _ => None,
+    }
 }
 
 /// The supertank's turret ring over its hull's origin (the model's own
 /// "Turret" mount point), in model units.
 pub const STANK_RING: V3 = [0.01, -0.03, 1.48];
+/// The rocket tank's rack ("Rack").
+pub const RACK: V3 = [-1.6, 0.0, 1.1];
+/// Where a money plane carries its crate ("mountcrate" to the crate's
+/// "mount").
+pub const CRATE: V3 = [2.2, 0.0, -1.9];
+/// The supergun's barrel in its cradle, and how high it points.
+pub const MORTAR: V3 = [0.0, 0.0, 7.5];
+pub const MORTAR_PITCH: f32 = 0.6;
 
 #[cfg(test)]
 mod tests {
@@ -179,14 +312,24 @@ mod tests {
 
     #[test]
     fn every_kit_has_its_models() {
-        for kind in ["stank", "peon_tank", "garage", "helicopter"] {
-            let k = kit(kind).unwrap();
-            assert!(!get(k.hull).polys.is_empty());
-            if let Some(t) = k.turret {
-                assert!(!get(t).polys.is_empty());
+        let mut kinds: Vec<&str> = include_str!("../data/models.txt").lines().filter_map(|l| l.strip_prefix("model ")).collect();
+        kinds.extend(crate::world::AIR_UNITS);
+        kinds.extend(["stank", "peon_tank", "rocket_tank", "tank_buster", "cobra_tank", "electric_car", "trike", "engineer", "car", "bomb_truck", "bridger"]);
+        kinds.extend(["turret", "tower_missile", "tower_electric", "supergun", "garage", "airbase", "bank", "mainbasepad", "takeover_pad", "bridge"]);
+        let mut found = 0;
+        for k in kinds.iter().filter_map(|k| kit(k)) {
+            found += 1;
+            // sensible sizes: nothing smaller than a crate or bigger than a ship
+            let (l, w) = k.half();
+            assert!((0.1..=5.0).contains(&l.max(w)) && (0.04..=6.0).contains(&k.tall()), "{:?} {l} {w} {}", k.hull, k.tall());
+            for name in k.hull.iter().chain(k.turret) {
+                assert!(!get(name).polys.is_empty(), "{name}");
             }
         }
-        assert!(!get("heli_blades").polys.is_empty());
+        assert!(found > 60, "{found}");
+        for name in ["heli_blades", "moneycrate", "supergun_barrel"] {
+            assert!(!get(name).polys.is_empty());
+        }
     }
 
     #[test]
