@@ -421,6 +421,24 @@ pub const MORTAR_PITCH: f32 = 0.6;
 mod tests {
     use super::*;
 
+    /// Everything put on the field anywhere has a model, on the campaign's
+    /// maps and the original's levels alike.
+    #[test]
+    fn nothing_on_any_map_is_a_box() {
+        let maps = crate::campaign::MISSIONS.iter().map(|m| crate::cmap::parse(m.map).unwrap().0);
+        let levels = crate::game::LEVELS.iter().map(|l| crate::level::Level::parse(l.data).unwrap());
+        let mut boxes = std::collections::BTreeSet::new();
+        for level in maps.chain(levels) {
+            for e in crate::world::World::from_level(&level).entities {
+                // drawn by their own code
+                if kit(&e.kind).is_none() && !matches!(e.kind.as_str(), "nephilim" | "reindeer") {
+                    boxes.insert(e.kind);
+                }
+            }
+        }
+        assert!(boxes.is_empty(), "{boxes:?}");
+    }
+
     #[test]
     fn every_kit_has_its_models() {
         let mut kinds: Vec<&str> = include_str!("../data/models.txt").lines().filter_map(|l| l.strip_prefix("model ")).collect();

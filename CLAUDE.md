@@ -420,7 +420,7 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   `src/models.rs`):** nearly everything in flat polygons, one colour each,
   after Another Rift's look, from the original's own `.gmod` models: units,
   aircraft, towers, bases, banks, houses, ruins, ships, Jerusalem. A prop
-  with no `Kit` is still a billboard. `tools/models.py` bakes
+  with no `Kit` would be a billboard; a test checks that no map has one. `tools/models.py` bakes
   them into `data/models.txt`: a polygon keeps its texture's mean colour or
   takes the army's (body, or the lighter mark) at the texture's brightness,
   by the texture names in `ARMY`; buildings get some light and colour back
@@ -461,8 +461,8 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   pixel by pixel to its wall or bottom, lit violet from below, with a
   shaft of light over it so it shows at night. Giants climb out over its
   edge (`Pose::from`); destroyed, it is a heap of stones. The dig's shaft
-  (`digsite`) is the same code, square and dark. Nothing stops the tank
-  driving over either; it would hang in the air.
+  (`digsite`) is the same code, square and dark. The keyhole stops the tank
+  as any tower does; the shaft is scenery, and the tank can drive over it.
 - **Wreckage (2026-12-23, `src/debris.rs`):** after the original's
   `chunk_explosion`, `carcass` and `structure_death`. A destroyed unit
   flies into pieces (the original's `chunk_*` models where it has them,
