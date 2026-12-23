@@ -257,8 +257,26 @@ fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
         }
         _ => {}
     }
+    put(f, g, v, &parts, ground, eye_at[2], &s.pal, s.hit);
+    Some(place)
+}
+
+/// Draw a Nephilim, on its feet or climbing out of the ground.
+fn draw_giant(f: &mut Frame, g: &Game, v: &View, e: &crate::world::Entity, pal: &sprites::Palette) {
+    let ground = g.terrain.height(e.x, e.y) * RELIEF;
+    let place = Place::new([e.x, e.y, ground], e.heading, (0.0, 0.0), 1.0);
+    let z = v.from_eye(place.at)[2];
+    if (-2.0..FAR).contains(&z) {
+        put(f, g, v, &models::giant(place, e.pose, e.odometer, e.cooldown), ground, z, pal, e.flash > 0.0);
+    }
+}
+
+/// Draw a model's parts and the shadow of them all on the ground, `z` ahead
+/// of the eye.
+#[allow(clippy::too_many_arguments)]
+fn put(f: &mut Frame, g: &Game, v: &View, parts: &[(&str, Place, bool)], ground: f32, z: f32, pal: &sprites::Palette, hit: bool) {
     // far off a shadow is less than a pixel
-    if eye_at[2] < 40.0 {
+    if z < 40.0 {
         let mut fall = Vec::new();
         for (name, at, _) in parts.iter().filter(|p| p.0 != "heli_blades") {
             fall.extend(models::get(name).corners(at).map(|p| {
@@ -268,11 +286,11 @@ fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
         }
         shadow(f, g, v, &outline(fall));
     }
-    let fog = (eye_at[2].max(0.0) / FAR).powf(1.4);
+    let fog = (z.max(0.0) / FAR).powf(1.4);
     let eye = [v.cam.0, v.cam.1, v.cam.2];
-    for (name, at, turret) in &parts {
-        models::get(name).faces(at, &s.pal, *turret, eye, |pts, c| {
-            let c = if s.hit { shade(c, 1.6) } else { c };
+    for (name, at, turret) in parts {
+        models::get(name).faces(at, pal, *turret, eye, |pts, c| {
+            let c = if hit { shade(c, 1.6) } else { c };
             let c = mix(c, SKY_LOW, fog);
             let mut seen = [[0.0; 3]; 4];
             for (p, &q) in seen.iter_mut().zip(pts) {
@@ -282,7 +300,6 @@ fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
             f.polygon(v, &seen[..pts.len().min(4)], c, 0.15);
         });
     }
-    Some(place)
 }
 
 fn mix(a: Rgb, b: (f32, f32, f32), k: f32) -> Rgb {
@@ -533,7 +550,7 @@ fn scene(g: &Game, v: &View) -> Frame {
             Class::Tower if k == "battleship" => (1.15, 0.7, 0.0, (98, 102, 110), (150, 154, 160)),
             // under the ground, nothing to see
             Class::Vehicle if e.asleep => continue,
-            Class::Vehicle if k == "nephilim" => (0.55, 2.5, 0.0, (134, 126, 118), (154, 146, 136)),
+            Class::Vehicle if k == "nephilim" => (0.55, models::GIANT * e.pose.up, 0.0, (134, 126, 118), (154, 146, 136)),
             Class::Garage | Class::Airbase => (1.1, 1.0, 0.0, pal.body, pal.front),
             Class::Bank => (1.0, 1.2, 0.0, (226, 220, 204), (236, 194, 58)),
             Class::Tower if k == "keyhole" => (1.5, 0.15, 0.0, (20, 14, 22), (150, 40, 200)),
@@ -573,9 +590,7 @@ fn scene(g: &Game, v: &View) -> Frame {
         if model.is_some() {
             draw_model(&mut f, g, v, &Stand { kind: shape, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, rolls: matches!(e.class, Class::Vehicle | Class::EnemyTank), loaded: e.crates > 0, pal, hit: e.flash > 0.0 });
         } else if k == "nephilim" && alive {
-            // a giant: the body, and the pale skull on top
-            boxed(&mut f, e.x, e.y, 0.0, half, tall, front, top);
-            boxed(&mut f, e.x, e.y, tall, 0.3, 0.55, sprites::BONE, sprites::BONE);
+            draw_giant(&mut f, g, v, e, &pal);
         } else {
             boxed(&mut f, e.x, e.y, lift, half, tall, front, top);
         }
@@ -825,6 +840,42 @@ mod tests {
             ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
             std::fs::write(out.join(format!("sheet-{name}.ppm")), ppm).unwrap();
         }
+    }
+
+    /// `cargo test --release giant_sheet -- --ignored`: the Nephilim in every
+    /// pose, as a picture into the folder CHASE_OUT names: climbing out,
+    /// a stride, a stamp, and one from each side.
+    #[test]
+    #[ignore]
+    fn giant_sheet() {
+        use crate::world::Pose;
+        let out = std::path::PathBuf::from(std::env::var("CHASE_OUT").expect("CHASE_OUT=folder"));
+        let mut g = Game::new(0).unwrap();
+        g.world.entities.clear();
+        g.world.player_tank = None;
+        g.terrain.flatten();
+        for row in 0..4 {
+            for col in 0..6 {
+                let t = col as f32 / 5.0;
+                let mut e = crate::world::Entity::shown("nephilim", Class::Vehicle, Team::Watchers, 1500.0);
+                (e.x, e.y) = (50.0 + (col as f32 - 2.5) * 3.0, 70.0 - row as f32 * 4.5);
+                e.heading = 0.9;
+                match row {
+                    0 => e.heading = t * std::f32::consts::TAU * 5.0 / 6.0 + std::f32::consts::FRAC_PI_2,
+                    1 => (e.pose.stride, e.odometer) = (1.0, col as f32 * std::f32::consts::TAU / 18.0),
+                    2 => (e.pose.stamp, e.cooldown) = (1.0, [1.6, 0.9, 0.6, 0.3, 0.12, 0.0][col]),
+                    _ => e.pose = Pose { up: 0.15 + 0.85 * t, ..Pose::default() },
+                }
+                g.world.entities.push(e);
+            }
+        }
+        (g.tank.x, g.tank.y) = (50.0, 90.0);
+        let (w, h) = (1600, 1100);
+        let v = View { s: 1, w, h, horizon: h as f32 * -0.12, focal: w as f32 / 2.0 / (FOV / 2.0).tan(), cam: (50.0, 81.0, 8.5), heading: -std::f32::consts::FRAC_PI_2, first: true };
+        let f = scene(&g, &v);
+        let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+        ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
+        std::fs::write(out.join("sheet-nephilim.ppm"), ppm).unwrap();
     }
 
     /// `cargo test --release chase_frame_time -- --ignored --nocapture`:

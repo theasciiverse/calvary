@@ -420,7 +420,7 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   `src/models.rs`):** nearly everything in flat polygons, one colour each,
   after Another Rift's look, from the original's own `.gmod` models: units,
   aircraft, towers, bases, banks, houses, ruins, ships, Jerusalem. Still
-  billboards: Nephilim, bones, reindeer, relics, cornices, the keyhole,
+  billboards: bones, reindeer, relics, cornices, the keyhole,
   rubble, wrecks and the few props with no `Kit`. `tools/models.py` bakes
   them into `data/models.txt`: a polygon keeps its texture's mean colour or
   takes the army's (body, or the lighter mark) at the texture's brightness,
@@ -438,7 +438,16 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   light, on bare land only. Ground and objects now share one projection
   (the ground's rays were even in angle, so things slid against it).
   Pictures: `CHASE_OUT=folder cargo test --release chase_pictures --
-  --ignored` (both views in every mode), `model_sheet` (every model).
+  --ignored` (both views in every mode), `model_sheet` (every model),
+  `giant_sheet`.
+- **The Nephilim in those views (built, 2026-12-23):** seven parts of our
+  own (`nephilim` in `tools/models.py`), each hung from its joint and put
+  together by `models::giant` from `Entity::pose` (climbing out of the
+  ground over 1.5 s, striding, stamping), the distance walked (the gait
+  matches it, so the feet hardly slide) and the time to the next stamp (the
+  foot comes down as it hits; a first stamp on arriving has no wind-up, as
+  the rules give none). Whichever foot is lower stands on the ground.
+  The pose is for the views only: no rule reads it. Films record it.
 - **Picture modes (built, 2026-11-27, `src/picture.rs`):** every pixel
   view goes through one setting: half blocks (1x2, each pixel its own
   colour, the default), quadrants (2x2), sextants (2x3), octants (2x4,

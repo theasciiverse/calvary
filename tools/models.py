@@ -153,6 +153,15 @@ class Shape:
         if taper and len(ring) <= 4:
             self.poly(top, *((x, y, z1) for x, y in upper))
 
+    def loft(self, how, a, b, close=True):
+        """Skin between two rings of as many 3D points; closed at the ends."""
+        for i in range(len(a)):
+            j = (i + 1) % len(a)
+            self.poly(how, a[i], a[j], b[j], b[i])
+        if close and len(a) == 4:
+            self.poly(how, *a)
+            self.poly(how, *b)
+
     def gable(self, wall, roof, x0, x1, y0, y1, eaves, ridge, along=True):
         """A house with a ridge along x (or across it)."""
         turn = (lambda x, y, z: (x, y, z)) if along else (lambda x, y, z: (y, x, z))
@@ -192,6 +201,59 @@ def palm(height, lean, turn):
         s.poly(green, spot(0, 0, 0), spot(0.75, 0.3, lift), spot(0.75, -0.3, lift))
         s.poly(green, spot(0.75, 0.3, lift), spot(0.75, -0.3, lift), spot(1.55, 0, lift - 0.75))
     return s
+
+
+def slab(x, y, z, rx, ry):
+    """Four corners round a point, level."""
+    return [(x + rx, y - ry, z), (x + rx, y + ry, z), (x - rx, y + ry, z), (x - rx, y - ry, z)]
+
+
+def nephilim():
+    """A Nephilim in parts, map cells, each hung from its own joint and
+    looking along x: `models::giant` puts them together in a pose. Gaunt and
+    ashen, the bone showing at skull, ribs and spine."""
+    skin, dark, bone = "own 142 134 125", "own 104 97 92", "own 214 204 178"
+
+    body = Shape()  # from the hips up to the neck
+    body.loft(dark, slab(0.0, 0, -0.2, 0.19, 0.4), slab(0.0, 0, 0.12, 0.17, 0.3))
+    body.loft(skin, slab(0.0, 0, 0.12, 0.17, 0.3), slab(0.03, 0, 0.5, 0.24, 0.46), close=False)
+    body.loft(skin, slab(0.03, 0, 0.5, 0.24, 0.46), slab(0.02, 0, 0.92, 0.27, 0.72), close=False)
+    body.loft(skin, slab(0.02, 0, 0.92, 0.27, 0.72), slab(0.04, 0, 1.12, 0.14, 0.34))
+    for z, half, out in [(0.46, 0.3, 0.275), (0.62, 0.38, 0.29), (0.78, 0.44, 0.3)]:
+        for y0, y1 in [(-half, -0.05), (0.05, half)]:  # ribs over the chest
+            body.poly("own 236 226 198", (out, y0, z), (out, y1, z), (out, y1, z + 0.07), (out, y0, z + 0.07))
+    for z in (0.2, 0.4, 0.6, 0.8, 1.0):  # the spine, in knobs
+        back = 0.14 + 0.13 * min(1, max(0, (z - 0.12) / 0.5)) if z < 0.95 else 0.2
+        body.box(bone, bone, -back - 0.07, -back + 0.03, -0.05, 0.05, z, z + 0.11)
+    yield "nephilim_body", body
+
+    skull = Shape()  # from the top of the neck
+    skull.loft(dark, slab(-0.02, 0, -0.1, 0.09, 0.1), slab(0.03, 0, 0.12, 0.09, 0.1))
+    skull.loft(bone, slab(0.13, 0, 0.0, 0.13, 0.1), slab(0.12, 0, 0.18, 0.15, 0.16))
+    skull.loft(bone, slab(0.06, 0, 0.18, 0.22, 0.2), slab(0.04, 0, 0.42, 0.23, 0.22), close=False)
+    skull.loft(bone, slab(0.04, 0, 0.42, 0.23, 0.22), slab(0.0, 0, 0.56, 0.12, 0.12))
+    for y in (-0.1, 0.1):
+        skull.poly("own 26 20 22", (0.29, y - 0.065, 0.24), (0.29, y + 0.065, 0.24), (0.285, y + 0.055, 0.36), (0.285, y - 0.055, 0.36))
+    skull.poly("own 60 50 46", (0.275, -0.07, 0.07), (0.275, 0.07, 0.07), (0.28, 0.07, 0.11), (0.28, -0.07, 0.11))
+    yield "nephilim_skull", skull
+
+    def limb(name, how, a, b, length, end=None):
+        s = Shape()
+        s.loft(how, slab(0, 0, 0.04, a, a), slab(0, 0, -length, b, b))
+        if end:
+            end(s)
+        yield name, s
+
+    def hand(s):
+        s.loft(bone, slab(0.02, 0, -0.62, 0.1, 0.07), slab(0.05, 0, -0.9, 0.06, 0.1))
+
+    yield from limb("nephilim_arm", skin, 0.16, 0.1, 0.68)
+    yield from limb("nephilim_forearm", dark, 0.12, 0.07, 0.64, hand)
+    yield from limb("nephilim_thigh", skin, 0.17, 0.13, 0.75)
+    yield from limb("nephilim_shin", dark, 0.14, 0.09, 0.68)
+    foot = Shape()  # from the ankle, 0.12 over the ground
+    foot.loft(bone, slab(0.09, 0, -0.12, 0.27, 0.15), slab(0.0, 0, 0.06, 0.12, 0.1))
+    yield "nephilim_foot", foot
 
 
 def ours():
@@ -234,6 +296,8 @@ def ours():
         nave.box(stone, stone, -4.9, -3.7, y - 0.6, y + 0.6, 0, 3.4)
         nave.prism("own 84 118 104", copper, ring(-4.3, y, 0.7, 4, math.pi / 4), 3.4, 5.4, taper=0)
     yield "cathedral", nave
+
+    yield from nephilim()
 
 
 out = ["# Golgotha's models (public domain) and some of ours, baked by tools/models.py"]

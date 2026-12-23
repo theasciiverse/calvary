@@ -205,6 +205,66 @@ impl Kit {
     }
 }
 
+/// How a Nephilim stands: the lengths of its legs and where its limbs hang,
+/// in map cells as its parts are.
+const THIGH: f32 = 0.72;
+const SHIN: f32 = 0.7;
+const ANKLE: f32 = 0.12;
+const HIP: f32 = 0.25;
+const NECK: V3 = [0.05, 0.0, 1.14];
+const SHOULDER: V3 = [0.02, 0.74, 0.88];
+/// Its height from the ground.
+pub const GIANT: f32 = 3.2;
+/// Radians of its stride for each cell it walks: about right for its feet
+/// not to slide.
+const GAIT: f32 = 3.0;
+
+/// The parts of a Nephilim in a pose, `place` being the ground under it.
+/// `walked` is how far it has come, `until` the seconds until its next stamp
+/// (which the raised foot comes down with).
+pub fn giant(place: Place, pose: crate::world::Pose, walked: f32, until: f32) -> Vec<(&'static str, Place, bool)> {
+    let mut parts = Vec::with_capacity(12);
+    let ease = |t: f32| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let (up, walk, stamp) = (ease(pose.up), pose.stride, pose.stamp);
+    // the foot goes up slowly and comes down in the last quarter second
+    let foot = stamp * ease((1.1 - until) / 0.7) * ease(until / 0.25);
+    let phase = walked * GAIT;
+    // left, then right: hip and knee
+    let leg = |k: usize| {
+        let p = phase + k as f32 * std::f32::consts::PI;
+        let (lift, plant) = if k == 1 { (foot, stamp * (1.0 - foot)) } else { (0.0, 0.0) };
+        let hip = 0.4 * walk * p.sin() + 1.25 * lift + 0.3 * plant + 0.12;
+        let knee = 0.75 * walk * p.cos().max(0.0) + 1.45 * lift + 0.2 * plant + 0.2;
+        (hip, knee)
+    };
+    let reach = |(hip, knee): (f32, f32)| THIGH * hip.cos() + SHIN * (hip - knee).cos();
+    // the lower foot stands on the ground
+    let hips = ANKLE + reach(leg(0)).max(reach(leg(1)));
+    let base = place.from([0.0, 0.0, hips - (1.0 - up) * GIANT]);
+    // bent under the ground's weight, back with the foot, down with the blow
+    let lean = 0.14 + 0.6 * (1.0 - up) - 0.3 * foot + 0.2 * stamp * (1.0 - foot);
+    let body = base.raised(-lean);
+    parts.push(("nephilim_body", body, false));
+    parts.push(("nephilim_skull", body.from(NECK).raised(lean * 0.8), false));
+    for (k, side) in [(0, 1.0), (1, -1.0)] {
+        let (hip, knee) = leg(k);
+        let thigh = base.from([0.0, HIP * side, 0.0]).raised(hip);
+        let shin = thigh.from([0.0, 0.0, -THIGH]).raised(-knee);
+        parts.push(("nephilim_thigh", thigh, false));
+        parts.push(("nephilim_shin", shin, false));
+        parts.push(("nephilim_foot", shin.from([0.0, 0.0, -SHIN]).raised(knee - hip), false));
+        // arms against the legs; both reaching up as it climbs out
+        let swing = -0.45 * walk * (phase + k as f32 * std::f32::consts::PI).sin() + lean + 0.9 * foot + 1.9 * (1.0 - up);
+        let arm = body.from([SHOULDER[0], SHOULDER[1] * side, SHOULDER[2]]).raised(swing);
+        parts.push(("nephilim_arm", arm, false));
+        parts.push(("nephilim_forearm", arm.from([0.0, 0.0, -0.66]).raised(0.35 + 0.5 * foot), false));
+    }
+    parts
+}
+
 pub fn kit(kind: &str) -> Option<Kit> {
     let k = |hull, turret, scale| Some(Kit { hull, turret, scale, centred: false });
     let c = |hull, scale| Some(Kit { hull, turret: &[], scale, centred: true });
@@ -330,6 +390,28 @@ mod tests {
         for name in ["heli_blades", "moneycrate", "supergun_barrel"] {
             assert!(!get(name).polys.is_empty());
         }
+    }
+
+    #[test]
+    fn a_giant_keeps_a_foot_on_the_ground_and_climbs_out_of_it() {
+        use crate::world::{Pose, STOMP_DELAY};
+        let ground = Place::new([5.0, 5.0, 2.0], 0.7, (0.0, 0.0), 1.0);
+        let low = |pose, walked, until| {
+            let feet = giant(ground, pose, walked, until).into_iter().filter(|p| p.0 == "nephilim_foot");
+            let mut z: Vec<f32> = feet.map(|(m, at, _)| get(m).corners(&at).map(|c| c[2]).fold(f32::MAX, f32::min)).collect();
+            z.sort_by(f32::total_cmp);
+            z
+        };
+        for k in 0..60 {
+            let walk = low(Pose { stride: 1.0, ..Pose::UP }, k as f32 * 0.05, 0.0);
+            let stamp = low(Pose { stamp: 1.0, ..Pose::UP }, 0.3, k as f32 / 59.0 * STOMP_DELAY);
+            assert!((walk[0] - 2.0).abs() < 0.02 && (stamp[0] - 2.0).abs() < 0.02, "{k}: {walk:?} {stamp:?}");
+        }
+        assert!(low(Pose { stamp: 1.0, ..Pose::UP }, 0.0, 0.3)[1] > 2.5, "the foot goes up");
+        assert!(low(Pose { stamp: 1.0, ..Pose::UP }, 0.0, 0.0)[1] < 2.15, "and has come down when it hits");
+        let top = |pose| giant(ground, pose, 0.0, 0.0).iter().filter(|p| p.0 == "nephilim_skull").flat_map(|(m, at, _)| get(m).corners(at).map(|c| c[2]).collect::<Vec<_>>()).fold(f32::MIN, f32::max);
+        assert!(top(Pose::default()) < 2.0, "all under the ground");
+        assert!((top(Pose::UP) - 2.0 - GIANT).abs() < 0.15, "{}", top(Pose::UP));
     }
 
     #[test]

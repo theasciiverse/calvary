@@ -25,7 +25,7 @@
 //! minute of battle).
 
 use crate::game::{Game, LEVELS};
-use crate::world::{Class, Entity, Team};
+use crate::world::{Class, Entity, Pose, Team};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use std::fmt::Write as _;
@@ -92,7 +92,11 @@ impl Recorder {
         let player = g.world.player_tank.map_or(-1, |i| i as i64);
         let _ = writeln!(self.text, "t {} {} {} {} {} {} {} {player}", q(g.time), q(g.chase_heading), q(t.x), q(t.y), q(t.heading), q(t.turret), q(t.flash));
         for (i, e) in g.world.entities.iter().enumerate() {
-            let state = format!("{} {} {} {} {} {} {}", q(e.x), q(e.y), q(e.heading), q(e.turret), q(e.hp), e.alive as u8, q(e.flash));
+            let mut state = format!("{} {} {} {} {} {} {}", q(e.x), q(e.y), q(e.heading), q(e.turret), q(e.hp), e.alive as u8, q(e.flash));
+            if e.kind == "nephilim" {
+                // how it holds itself
+                let _ = write!(state, " {} {} {} {} {} {}", e.asleep as u8, q(e.pose.up), q(e.pose.stride), q(e.pose.stamp), q(e.odometer), q(e.cooldown));
+            }
             if i >= self.seen.len() {
                 self.seen.push(None);
             }
@@ -149,7 +153,7 @@ struct Tick {
     tank: [f32; 5],
     player: Option<usize>,
     defs: Vec<(usize, String, Class, Team, f32)>,
-    states: Vec<(usize, [f32; 7])>,
+    states: Vec<(usize, Vec<f32>)>,
     shots: Vec<(f32, f32, f32)>,
     bolts: Vec<(f32, f32)>,
     blasts: Vec<(f32, f32, f32)>,
@@ -219,7 +223,7 @@ impl Film {
                     if v.len() < 8 {
                         return Err(format!("bad state: {l}"));
                     }
-                    ticks.last_mut().unwrap().states.push((v[0] as usize, [v[1], v[2], v[3], v[4], v[5], v[6], v[7]]));
+                    ticks.last_mut().unwrap().states.push((v[0] as usize, v[1..].to_vec()));
                 }
                 "s" => ticks.last_mut().unwrap().shots = nums(it).chunks_exact(3).map(|c| (c[0], c[1], c[2])).collect(),
                 "b" => ticks.last_mut().unwrap().bolts = nums(it).chunks_exact(2).map(|c| (c[0], c[1])).collect(),
@@ -282,6 +286,12 @@ impl Film {
                 (e.x, e.y, e.heading, e.turret, e.hp) = (v[0], v[1], v[2], v[3], v[4]);
                 e.alive = v[5] != 0.0;
                 e.flash = v[6];
+                // (films from before 2026-12-23 have no poses)
+                if let Some(&[asleep, up, stride, stamp, odometer, cooldown]) = v.get(7..13) {
+                    e.asleep = asleep != 0.0;
+                    e.pose = Pose { up, stride, stamp };
+                    (e.odometer, e.cooldown) = (odometer, cooldown);
+                }
             }
         }
         g.shots = t.shots.iter().map(|&(x, y, z)| crate::game::Shot::shown(x, y, z)).collect();
@@ -332,5 +342,37 @@ mod tests {
             assert_eq!(p.shots.len(), *shots, "tick {i}");
         }
         eprintln!("{} ticks, {} bytes gzipped", film.len(), bytes.len());
+    }
+
+    #[test]
+    fn giants_play_back_as_they_stood() {
+        let src = include_str!("../maps/nephilim.cmap");
+        let (level, name, _) = crate::cmap::parse(src).unwrap();
+        let mut g = Game::from_level(&name, &level);
+        // up to the giant nearest the camp, close enough to wake it
+        (g.tank.x, g.tank.y) = (60.5, 68.0);
+        let mut rec = Recorder::new(&g, Some(src));
+        let poses = |g: &Game| g.world.entities.iter().filter(|e| e.kind == "nephilim").map(|e| (e.asleep, e.pose, e.odometer)).collect::<Vec<_>>();
+        let mut frames = Vec::new();
+        for _ in 0..30 * 8 {
+            g.update(&Controls::default());
+            g.world.sounds.clear();
+            rec.capture(&g);
+            frames.push(poses(&g));
+        }
+        let path = std::env::temp_dir().join(format!("calvary-giant-film-{}.cfilm", std::process::id()));
+        rec.save(&path).unwrap();
+        let film = Film::parse(&std::fs::read(&path).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let mut p = film.stage().unwrap();
+        for (i, want) in frames.iter().enumerate() {
+            film.apply(i, &mut p);
+            for (a, b) in poses(&p).iter().zip(want) {
+                let near = |x: f32, y: f32| (x - y).abs() <= 0.006;
+                assert!(a.0 == b.0 && near(a.1.up, b.1.up) && near(a.1.stride, b.1.stride) && near(a.1.stamp, b.1.stamp) && near(a.2, b.2), "tick {i}: {a:?} {b:?}");
+            }
+        }
+        let last = frames.last().unwrap();
+        assert!(last.iter().any(|g| !g.0 && g.1.up == 1.0) && last.iter().any(|g| g.0), "one is up, others sleep");
     }
 }

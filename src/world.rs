@@ -97,7 +97,10 @@ const NEPHILIM_SIGHT: f32 = 24.0;
 const STOMP_REACH: f32 = 1.2;
 const STOMP_RADIUS: f32 = 1.5;
 const STOMP_DAMAGE: f32 = 220.0;
-const STOMP_DELAY: f32 = 1.6;
+pub const STOMP_DELAY: f32 = 1.6;
+/// Seconds a Nephilim takes to climb out of the ground (to look at only: it
+/// can walk and be hit from the moment it wakes).
+const GIANT_RISES: f32 = 1.5;
 /// Reindeer (Calvary's own scenery, for Lapland) graze near where they
 /// were put and run from anything that drives or blows up this close.
 const HERD_FRIGHT: f32 = 5.0;
@@ -266,6 +269,19 @@ pub enum Command {
     Resume,
 }
 
+/// How a Nephilim holds itself, each from 0 to 1: out of the ground,
+/// striding, stamping. Nothing in the battle depends on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pose {
+    pub up: f32,
+    pub stride: f32,
+    pub stamp: f32,
+}
+
+impl Pose {
+    pub const UP: Pose = Pose { up: 1.0, stride: 0.0, stamp: 0.0 };
+}
+
 #[derive(Clone, Debug)]
 pub struct Entity {
     pub kind: String,
@@ -304,6 +320,8 @@ pub struct Entity {
     pub takeover: Vec<usize>,
     /// A Nephilim still lying under the ground, not yet woken.
     pub asleep: bool,
+    /// How a Nephilim holds itself, for the views only.
+    pub pose: Pose,
     /// Going round a road closed by open water: back to this junction,
     /// then on by this branch of it.
     pub detour: Option<(usize, usize)>,
@@ -338,6 +356,7 @@ impl Entity {
             resume: None,
             takeover: Vec::new(),
             asleep: false,
+            pose: Pose::UP,
             detour: None,
         }
     }
@@ -733,6 +752,7 @@ impl World {
                 resume: None,
                 takeover: Vec::new(),
                 asleep: o.kind == "nephilim",
+                pose: Pose::default(),
                 detour: None,
             });
         }
@@ -982,7 +1002,7 @@ impl World {
         let (gx, gy) = (kx + a.cos() * 2.6, ky + a.sin() * 2.6);
         let mut g = Entity::shown("nephilim", Class::Vehicle, team, NEPHILIM_HEALTH);
         (g.x, g.y, g.heading, g.order, g.home) = (gx, gy, a, Order::Hold, (gx, gy));
-        g.cooldown = STOMP_DELAY;
+        (g.cooldown, g.pose) = (STOMP_DELAY, Pose::default());
         self.entities.push(g);
         self.blasts.push(Blast { x: gx, y: gy, power: 2.2, snow: false });
         self.sound("explosion/generic.mp3", Some((kx, ky)), 1.0);
@@ -1389,6 +1409,7 @@ impl World {
                 resume: None,
                 takeover: Vec::new(),
                 asleep: false,
+                pose: Pose::UP,
                 detour: None,
             });
             self.deploy_timer[t] = DEPLOY_INTERVAL;
@@ -1432,7 +1453,15 @@ impl World {
             _ => return,
         }
         if self.entities[i].kind == "nephilim" {
-            self.nephilim(i, dt);
+            let from = self.entities[i].odometer;
+            let stamps = self.nephilim(i, dt);
+            let e = &mut self.entities[i];
+            let walks = e.odometer > from;
+            if !e.asleep {
+                e.pose.up = (e.pose.up + dt / GIANT_RISES).min(1.0);
+                let ease = |v: f32, on: bool| (if on { v + dt * 4.0 } else { v - dt * 4.0 }).clamp(0.0, 1.0);
+                (e.pose.stride, e.pose.stamp) = (ease(e.pose.stride, walks), ease(e.pose.stamp, stamps));
+            }
             return;
         }
         let stats = self.entities[i].stats();
@@ -1919,8 +1948,9 @@ impl World {
     /// Lava burns what drives into it, and volcanoes throw bombs onto their
     /// cones (Calvary's own; see `LAVA_DPS`).
     /// A Nephilim: asleep until stirred; awake, after the nearest thing of
-    /// any other army, on foot over anything, stamping when in reach.
-    fn nephilim(&mut self, i: usize, dt: f32) {
+    /// any other army, on foot over anything, stamping when in reach (true
+    /// while it is).
+    fn nephilim(&mut self, i: usize, dt: f32) -> bool {
         let (x, y) = (self.entities[i].x, self.entities[i].y);
         if self.entities[i].asleep {
             let stirred = self.entities[i].hp < self.entities[i].max_hp
@@ -1930,7 +1960,7 @@ impl World {
             if stirred {
                 self.wake(i);
             }
-            return;
+            return false;
         }
         let me = &self.entities[i];
         let target = self
@@ -1941,15 +1971,15 @@ impl World {
             .map(|(j, o)| (j, (o.x - x).hypot(o.y - y) - o.radius()))
             .filter(|&(_, d)| d <= NEPHILIM_SIGHT)
             .min_by(|a, b| a.1.total_cmp(&b.1));
-        let Some((t, d)) = target else { return };
+        let Some((t, d)) = target else { return false };
         let (tx, ty) = (self.entities[t].x, self.entities[t].y);
         if d > STOMP_REACH {
             self.drive_towards(i, tx, ty, dt);
-            return;
+            return false;
         }
         self.entities[i].heading = (ty - y).atan2(tx - x);
         if self.entities[i].cooldown > 0.0 {
-            return;
+            return true;
         }
         self.entities[i].cooldown = STOMP_DELAY;
         // the foot comes down between the giant and what it stamps on
@@ -1967,6 +1997,7 @@ impl World {
         self.crack_ice(fx, fy, STOMP_RADIUS, STOMP_DAMAGE);
         self.blasts.push(Blast { x: fx, y: fy, power: 1.4, snow: true });
         self.sound("explosion/generic.mp3", Some((fx, fy)), 1.0);
+        true
     }
 
     /// A Nephilim rises, and stirs those lying near it.
@@ -3000,9 +3031,14 @@ mod rules {
         assert!(!w.entities[giants[0]].asleep && !w.entities[giants[1]].asleep && w.entities[giants[2]].asleep);
         let deer = w.entities.iter().position(|e| e.kind == "reindeer").unwrap();
         let start = (w.entities[deer].x, w.entities[deer].y);
+        assert!(w.entities[giants[0]].pose.up < 0.1 && w.entities[giants[2]].pose == Pose::default(), "only starting to climb out");
+        let mut most = Pose::default();
         for _ in 0..(20 * 30) {
             w.step(1.0 / 30.0);
+            let p = w.entities[giants[0]].pose;
+            most = Pose { up: most.up.max(p.up), stride: most.stride.max(p.stride), stamp: most.stamp.max(p.stamp) };
         }
+        assert_eq!(most, Pose { up: 1.0, stride: 1.0, stamp: 1.0 }, "it rose, walked and stamped");
         assert!(!w.entities[peon].alive, "stamped on");
         assert!(w.entities[giants[0]].alive, "and the giant does not drown in the ice it breaks");
         assert!(w.ice.iter().any(|&s| s < 0.0), "a giant's foot goes through the ice");
