@@ -358,6 +358,11 @@ fn run(
             }
         }
     };
+    let every: u32 = std::env::var("CALVARY_DRAW_EVERY").ok().and_then(|n| n.parse().ok()).unwrap_or(1).max(1);
+    if every > 1 {
+        game.help = false; // nor does a recording open on the controls
+    }
+    let mut frame = 0u32;
     let tick = Duration::from_secs_f32(DT);
     let mut next = Instant::now() + tick;
     let mut next_snapshot = Instant::now();
@@ -374,7 +379,11 @@ fn run(
         input.menu_moves = 0;
         mouse_aim(&mut game, input, terminal.size()?.into());
         game.pad = input.pad_name.clone().map(|n| (n, input.build_cursor));
-        terminal.draw(|f| render::draw(f, &game))?;
+        // recordings draw fewer frames, to keep the file small
+        frame += 1;
+        if frame.is_multiple_of(every) {
+            terminal.draw(|f| render::draw(f, &game))?;
+        }
         if event::poll(next.saturating_duration_since(Instant::now()))? {
             loop {
                 match event::read()? {

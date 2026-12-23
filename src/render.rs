@@ -853,7 +853,7 @@ const HELP: &[(&str, &str)] = &[
     ("G X R Z", "rally on me, hold, back to route, clear selection"),
     ("", ""),
     ("", "GAMEPAD"),
-    ("Sticks", "left drives, right aims; click: left centres, right locks"),
+    ("Sticks", "left drives, right aims; click: left centers, right locks"),
     ("RT LT X", "main gun, machine gun, rocket"),
     ("LB RB", "zoom out / in"),
     ("D-pad", "left/right pick a unit, A builds; up rally, down hold"),
