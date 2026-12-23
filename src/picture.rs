@@ -44,17 +44,6 @@ impl Picture {
         }
     }
 
-    /// Square pixels per column for views that render square pixels first
-    /// (the follow view): one for half blocks, two (2x4 a cell) otherwise,
-    /// resampled to the mode's own grid.
-    pub fn scale(self) -> usize {
-        if self == Picture::Half {
-            1
-        } else {
-            2
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Picture::Half => "half",
@@ -86,6 +75,11 @@ impl Picture {
         ALL[(ALL.iter().position(|&p| p == self).unwrap_or(0) + ALL.len() - 1) % ALL.len()]
     }
 }
+
+/// Square pixels per column (2x4 a cell) for
+/// views that render square pixels first (the follow view); each mode takes
+/// the mean over its own grid, so half blocks come out smoothed.
+pub const SQUARE: usize = 2;
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 

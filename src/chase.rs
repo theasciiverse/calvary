@@ -3,11 +3,14 @@
 //! Comanche (1992) did: one ray per screen column, marched outward over the
 //! heightmap, each terrain slice drawn only where it rises above what is
 //! already there. Pixels (in the chosen picture mode, `picture.rs`) carry the real tile colours with hill
-//! shading and distance fog into a sky gradient. Everything else (buildings,
-//! units, scenery, the supertank itself, shots and blasts) is a depth-tested
-//! billboard, so hills hide what is behind them.
+//! shading and distance fog into a sky gradient. What has a model
+//! (`models.rs`: the supertanks, peon tanks, garages, helicopters) is drawn
+//! from it in flat polygons; everything else (other buildings and units,
+//! scenery, shots and blasts) is a billboard. All of it is depth-tested, so
+//! hills hide what is behind them.
 
 use crate::game::Game;
+use crate::models::{self, Place, V3};
 use crate::sprites::{self, palette};
 use crate::terrain::Rgb;
 use crate::world::{flies, Class, Team};
@@ -44,6 +47,8 @@ struct Frame {
     h: usize,
     px: Vec<Rgb>,
     depth: Vec<f32>,
+    /// The bare landscape's depth, for shadows, which fall on nothing else.
+    land: Vec<f32>,
 }
 
 impl Frame {
@@ -72,6 +77,136 @@ impl Frame {
     }
 }
 
+/// Nearest a polygon is drawn; what comes closer is cut off there.
+const NEAR: f32 = 0.35;
+
+impl Frame {
+    /// A flat convex polygon, its corners as (across, up, ahead) from the
+    /// eye; `ink` gives each pixel its colour and depth from what is there
+    /// (colour, depth, whether it is bare land) and its own depth, or None
+    /// to leave it.
+    fn polygon(&mut self, v: &View, pts: &[V3], ink: impl Fn(Rgb, f32, bool, f32) -> Option<(Rgb, f32)>) {
+        // cut at the near plane
+        let mut cut: Vec<V3> = Vec::with_capacity(pts.len() + 1);
+        for (i, &a) in pts.iter().enumerate() {
+            let b = pts[(i + 1) % pts.len()];
+            if a[2] >= NEAR {
+                cut.push(a);
+            }
+            if (a[2] >= NEAR) != (b[2] >= NEAR) {
+                let k = (NEAR - a[2]) / (b[2] - a[2]);
+                cut.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, NEAR]);
+            }
+        }
+        if cut.len() < 3 {
+            return;
+        }
+        // to the screen, with one over the depth, which is linear there
+        let p: Vec<V3> = cut.iter().map(|q| [self.w as f32 / 2.0 + q[0] * v.focal / q[2], v.horizon - q[1] * v.focal / q[2], 1.0 / q[2]]).collect();
+        for t in 1..p.len() - 1 {
+            let (a, b, c) = (p[0], p[t], p[t + 1]);
+            let area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            let span = |k: usize, n: usize| {
+                let (lo, hi) = (a[k].min(b[k]).min(c[k]), a[k].max(b[k]).max(c[k]));
+                ((lo - 0.5).ceil().max(0.0) as usize, ((hi + 0.5).floor().max(0.0) as usize).min(n))
+            };
+            let ((x0, x1), (y0, y1)) = (span(0, self.w), span(1, self.h));
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let (px, py) = (x as f32 + 0.5 - a[0], y as f32 + 0.5 - a[1]);
+                    let kb = (px * (c[1] - a[1]) - (c[0] - a[0]) * py) / area;
+                    let kc = ((b[0] - a[0]) * py - px * (b[1] - a[1])) / area;
+                    if kb < 0.0 || kc < 0.0 || kb + kc > 1.0 {
+                        continue;
+                    }
+                    let z = 1.0 / (a[2] + (b[2] - a[2]) * kb + (c[2] - a[2]) * kc);
+                    let i = y * self.w + x;
+                    if let Some((c, z)) = ink(self.px[i], self.depth[i], self.depth[i] == self.land[i], z) {
+                        self.px[i] = c;
+                        self.depth[i] = z;
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl View {
+    /// A map point as (across, up, ahead) from the eye.
+    fn from_eye(&self, p: V3) -> V3 {
+        let (hx, hy) = (self.heading.cos(), self.heading.sin());
+        let (dx, dy) = (p[0] - self.cam.0, p[1] - self.cam.1);
+        [-dx * hy + dy * hx, p[2] - self.cam.2, dx * hx + dy * hy]
+    }
+}
+
+/// The ground's rise under something `half` long either way, as drawn.
+fn lie(g: &Game, x: f32, y: f32, half: f32) -> (f32, f32) {
+    let h = |x, y| g.terrain.height(x, y) * RELIEF;
+    let s = |a: f32, b: f32| ((a - b) / (2.0 * half)).clamp(-0.9, 0.9);
+    (s(h(x + half, y), h(x - half, y)), s(h(x, y + half), h(x, y - half)))
+}
+
+/// Something to draw from its model.
+struct Stand<'a> {
+    kind: &'a str,
+    x: f32,
+    y: f32,
+    heading: f32,
+    turret: f32,
+    lift: f32,
+    pal: sprites::Palette,
+    hit: bool,
+}
+
+/// Draw a model and the shadow it stands on (or flies over). Returns where
+/// it was put, or None when there is no model for its kind.
+fn draw_model(f: &mut Frame, g: &Game, v: &View, s: &Stand) -> Option<Place> {
+    let kit = models::kit(s.kind)?;
+    let (fx, fy) = kit.foot;
+    let level = s.lift > 0.0 || s.kind == "garage";
+    let slope = if level { (0.0, 0.0) } else { lie(g, s.x, s.y, fx * 0.7) };
+    let ground = g.terrain.height(s.x, s.y) * RELIEF;
+    let place = Place::new([s.x, s.y, ground + s.lift], s.heading, slope, kit.scale);
+    let ahead = v.from_eye(place.at)[2];
+    if ahead < -2.0 || ahead > FAR {
+        return Some(place);
+    }
+    // the shadow darkens the ground it falls on, and nothing in front of it
+    let (hx, hy) = (s.heading.cos(), s.heading.sin());
+    let (sx, sy) = (s.x + 0.12 + s.lift * 0.2, s.y + 0.12 + s.lift * 0.2);
+    let corner = |a: f32, b: f32| {
+        let (x, y) = (sx + hx * a - hy * b, sy + hy * a + hx * b);
+        v.from_eye([x, y, g.terrain.height(x, y) * RELIEF])
+    };
+    let (a, b) = (fx + 0.06, fy + 0.06);
+    f.polygon(v, &[corner(a, b), corner(a, -b), corner(-a, -b), corner(-a, b)], |c, there, land, z| (land && (there - z).abs() < 0.5 + z * 0.03).then(|| (shade(c, 0.55), there)));
+
+    let fog = (ahead.max(0.0) / FAR).powf(1.4);
+    let eye = [v.cam.0, v.cam.1, v.cam.2];
+    let mut part = |name: &str, place: &Place, turret: bool| {
+        models::get(name).faces(place, &s.pal, turret, eye, |pts, c| {
+            let c = if s.hit { shade(c, 1.6) } else { c };
+            let c = mix(c, SKY_LOW, fog);
+            let pts: Vec<V3> = pts.iter().map(|&p| v.from_eye(p)).collect();
+            // a little nearer than it is, so uneven ground does not cut into it
+            f.polygon(v, &pts, |_, there, _, z| (z - 0.15 < there).then_some((c, z - 0.15)));
+        });
+    };
+    part(kit.hull, &place, false);
+    if let Some(t) = kit.turret {
+        let ring = if s.kind == "stank" { Place { at: place.point(models::STANK_RING), ..place } } else { place };
+        part(t, &ring.turned(s.turret), true);
+    }
+    if s.kind == "helicopter" {
+        part("heli_blades", &place.turned(g.time * 14.0), false);
+    }
+    Some(place)
+}
+
 fn mix(a: Rgb, b: (f32, f32, f32), k: f32) -> Rgb {
     let m = |x: u8, y: f32| (x as f32 + (y - x as f32) * k.clamp(0.0, 1.0)) as u8;
     (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
@@ -97,7 +232,7 @@ pub fn camera(g: &Game, heading: f32, up: f32) -> (f32, f32, f32) {
 /// The projection for a view of `area`: horizon row and focal length (in
 /// pixels) and the camera position.
 struct View {
-    /// Square pixels per column (`picture::Picture::scale`).
+    /// Square pixels per column (`picture::SQUARE`).
     s: usize,
     w: usize,
     h: usize,
@@ -110,7 +245,7 @@ struct View {
 }
 
 fn view(g: &Game, area: Rect) -> View {
-    let s = crate::picture::current().scale();
+    let s = crate::picture::SQUARE;
     let (w, h) = (area.width as usize * s, area.height as usize * 2 * s);
     let focal = (w.max(1) as f32 / 2.0) / (FOV / 2.0).tan();
     if g.view == crate::game::View::First {
@@ -160,7 +295,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     let heading = v.heading;
     let (horizon, focal) = (v.horizon, v.focal);
     let (cx, cy, cz) = v.cam;
-    let mut f = Frame { w, h, px: vec![(0, 0, 0); w * h], depth: vec![f32::MAX; w * h] };
+    let mut f = Frame { w, h, px: vec![(0, 0, 0); w * h], depth: vec![f32::MAX; w * h], land: Vec::new() };
 
     // sky
     for y in 0..h {
@@ -213,6 +348,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
             dist += 0.12 + dist * 0.012;
         }
     }
+
+    f.land = f.depth.clone();
 
     // billboards: project a ground point and a height into the view
     let right = (-hy, hx);
@@ -298,8 +435,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
             Class::Prop if k.contains("ship") || k.contains("tug") => (1.0, 0.6, 0.0, (92, 98, 110), (120, 126, 138)),
             Class::Prop => (0.3, 0.35, 0.0, (150, 150, 140), (176, 176, 166)),
         };
+        let model = if alive { models::kit(k) } else { None };
+        let (half, tall) = model.as_ref().map_or((half, tall), |m| (m.foot.0, m.tall));
         let (front, top) = if e.flash > 0.0 { (shade(front, 1.6), shade(top, 1.6)) } else { (front, top) };
-        if k == "templebigfull3x4" {
+        if model.is_some() {
+            draw_model(&mut f, g, &v, &Stand { kind: k, x: e.x, y: e.y, heading: e.heading, turret: e.turret, lift, pal, hit: e.flash > 0.0 });
+        } else if k == "templebigfull3x4" {
             // the esplanade, the octagon, and the golden dome on it
             boxed(&mut f, e.x, e.y, 0.0, half, tall, front, top);
             boxed(&mut f, e.x, e.y, tall, 0.75, 0.9, (70, 110, 168), (90, 130, 190));
@@ -338,23 +479,30 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
 
     // the supertank in front of the camera: hull, turret, barrel along the aim
     let t = &g.tank;
+    let hit = g.world.player_tank.is_some_and(|i| g.world.entities[i].flash > 0.0);
     let base = g.terrain.height(t.x, t.y) * RELIEF;
-    let hull = if g.world.player_tank.is_some_and(|i| g.world.entities[i].flash > 0.0) { (255, 220, 160) } else { (176, 138, 58) };
+    let aim = t.aim();
     // (in first person only the barrel, running out ahead of the eye)
-    if !v.first {
-        boxed(&mut f, t.x, t.y, 0.0, 0.75, 0.45, hull, (236, 196, 108));
-        boxed(&mut f, t.x, t.y, 0.45, 0.32, 0.3, (226, 190, 104), (245, 225, 170));
-    }
+    let place = if v.first { None } else { draw_model(&mut f, g, &v, &Stand { kind: "stank", x: t.x, y: t.y, heading: t.heading, turret: t.turret, lift: 0.0, pal: sprites::PLAYER, hit }) };
+    // a point on the gun, this far out from the turret's middle: it tilts
+    // with the hull it sits on
+    let gun = |d: f32| match &place {
+        Some(p) => {
+            let unit = models::kit("stank").map_or(1.0, |k| k.scale);
+            p.turned(t.turret).point([d / unit, 0.0, 0.6 / unit])
+        }
+        None => [t.x + aim.cos() * d, t.y + aim.sin() * d, base + 0.62],
+    };
     // the barrel: a solid tube from the turret to the muzzle, sampled densely
     // and rounded (not truncated), as thick as a 0.08-cell tube at its
     // distance, so it tapers into the scene instead of stepping
-    let aim = t.aim();
     let (from, to) = (0.05f32, 1.55f32);
     let steps = 64;
     for k in 0..=steps {
         let kk = k as f32 / steps as f32;
         let d = from + (to - from) * kk;
-        let Some((sx, sy, z)) = project(t.x + aim.cos() * d, t.y + aim.sin() * d, base + 0.62) else { continue };
+        let [x, y, zw] = gun(d);
+        let Some((sx, sy, z)) = project(x, y, zw) else { continue };
         // thinner from the turret itself, where the near end is right under the eye
         let r = if v.first { (0.05 * focal / z).clamp(0.5 * sf, 1.5 * sf) } else { (0.08 * focal / z).clamp(0.5 * sf, 3.0 * sf) };
         let tip = kk > 0.88;
@@ -371,7 +519,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, g: &Game) {
     }
     // muzzle flash
     if t.flash > 0.0 {
-        if let Some((sx, sy, z)) = project(t.x + aim.cos() * (to + 0.3), t.y + aim.sin() * (to + 0.3), base + 0.62) {
+        let [x, y, zw] = gun(to + 0.3);
+        if let Some((sx, sy, z)) = project(x, y, zw) {
             let r = ((0.3 + t.flash * 2.0) * focal / z).clamp(sf, 6.0 * sf) as i32;
             for dy in -r..=r {
                 for dx in -r..=r {
@@ -465,6 +614,65 @@ mod tests {
         let (x, y) = ground.expect("ground under the tank");
         assert!((x - g.tank.x).hypot(y - g.tank.y) < 2.0, "picked ({x:.1},{y:.1}), tank at ({:.1},{:.1})", g.tank.x, g.tank.y);
         assert!(pick(&g, area, area.width / 2, 0).1.is_none(), "top row is sky");
+    }
+
+    /// `cargo test --release chase_pictures -- --ignored`: the follow and
+    /// first person views as pictures, 8x16 pixels a cell, into the folder
+    /// CHASE_OUT names.
+    #[test]
+    #[ignore]
+    fn chase_pictures() {
+        use ratatui::symbols::pixel::{OCTANTS, QUADRANTS, SEXTANTS};
+        let out = std::path::PathBuf::from(std::env::var("CHASE_OUT").expect("CHASE_OUT=folder"));
+        for (view, vname) in [(GameView::Chase, "follow"), (GameView::First, "first")] {
+            for p in crate::picture::ALL {
+                crate::picture::set(p);
+                let mut g = Game::new(0).unwrap();
+                g.view = view;
+                let t = (g.tank.x, g.tank.y, g.tank.heading);
+                g.tank.heading = t.2 + 0.35;
+                g.tank.turret = -0.5;
+                g.chase_heading = t.2;
+                let (hx, hy) = (t.2.cos(), t.2.sin());
+                for (kind, team, ahead, side, turn, turret) in [
+                    ("peon_tank", Team::Player, 3.5, -2.5, 0.2, 0.3),
+                    ("peon_tank", Team::Enemy, 5.0, 3.0, 2.6, 0.4),
+                    ("peon_tank", Team::Rival, 9.0, 0.5, 1.6, 0.8),
+                    ("helicopter", Team::Enemy, 5.0, -4.0, 2.2, 0.0),
+                    ("garage", Team::Enemy, 11.0, 5.0, 2.5, 0.0),
+                ] {
+                    let class = if kind == "garage" { Class::Garage } else { Class::Vehicle };
+                    let mut e = crate::world::Entity::shown(kind, class, team, 100.0);
+                    (e.x, e.y) = (t.0 + hx * ahead - hy * side, t.1 + hy * ahead + hx * side);
+                    (e.heading, e.turret) = (t.2 + turn, turret);
+                    g.world.entities.push(e);
+                }
+                let (w, h) = (160u16, 45u16);
+                let area = Rect::new(0, 0, w, h);
+                let mut buf = Buffer::empty(area);
+                draw(&mut buf, area, &g);
+                let mut ppm = format!("P6 {} {} 255\n", w as usize * 8, h as usize * 16).into_bytes();
+                let (nx, ny) = p.grid();
+                for y in 0..h as usize * 16 {
+                    for x in 0..w as usize * 8 {
+                        let cell = &buf[((x / 8) as u16, (y / 16) as u16)];
+                        let ch = cell.symbol().chars().next().unwrap();
+                        let bit = (y % 16) * ny / 16 * nx + (x % 8) * nx / 8;
+                        let mask = match p {
+                            crate::picture::Picture::Half => (ch == '▀') as usize,
+                            crate::picture::Picture::Quadrant => QUADRANTS.iter().position(|&c| c == ch).unwrap_or(0),
+                            crate::picture::Picture::Sextant => SEXTANTS.iter().position(|&c| c == ch).unwrap_or(0),
+                            crate::picture::Picture::Octant => OCTANTS.iter().position(|&c| c == ch).unwrap_or(0),
+                        };
+                        let c = if mask >> bit & 1 == 1 { cell.fg } else { cell.bg };
+                        let Color::Rgb(r, gr, b) = c else { panic!("{c:?}") };
+                        ppm.extend([r, gr, b]);
+                    }
+                }
+                std::fs::write(out.join(format!("{vname}-{}.ppm", p.name())), ppm).unwrap();
+            }
+        }
+        crate::picture::set(crate::picture::Picture::Half);
     }
 
     /// `cargo test --release chase_frame_time -- --ignored --nocapture`:

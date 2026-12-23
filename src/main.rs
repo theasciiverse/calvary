@@ -10,6 +10,7 @@ mod input;
 mod level;
 mod render;
 mod rules;
+mod models;
 mod picture;
 mod settings;
 mod sprites;

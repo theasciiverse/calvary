@@ -383,9 +383,8 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   over the terrain, each slice drawn only above what is already there, in
   half-block pixels with the tile colours, hill shading, water glints and
   distance fog into a sky gradient; heights stretched 1.25x to read at
-  terminal resolution. Structures, units, scenery (palms as trunk and
-  crown), planes, the supertank (hull, turret, barrel along the aim),
-  shots, bolts and blasts are depth-tested billboards, so hills hide them;
+  terminal resolution. What has no model yet (see Models below): structures, units, scenery (palms as trunk and
+  crown), planes, shots, bolts and blasts are depth-tested billboards, so hills hide them;
   health bars over the damaged; a crosshair where the turret points. The
   camera sits behind the tank on a heading that eases after the hull,
   anchored to the tank's ground so the tank stays three quarters down the
@@ -404,7 +403,7 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   would chase itself round as the camera turns). Films and the credits'
   autopilot keep the hull camera (`Game::turret_camera` is set only by
   the battle loop). Frame time, `cargo test --release chase_frame_time --
-  --ignored --nocapture`: about 1.2 ms at 160x45, 2.5 ms at 300x100.
+  --ignored --nocapture`: see Picture modes.
 - **First person (built, 2026-10-29):** the original's action mode, the
   third entry in M's cycle (top-down, follow, first person). The same
   renderer with the eye on the turret, 0.15 cells ahead of the tank's
@@ -417,6 +416,22 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   rad of the middle, faster further out) and the shell lands on the
   ground under it; buttons as in follow mode.
 
+- **Models in the follow and first person views (started, 2026-12-23,
+  `src/models.rs`):** the original's own `.gmod` models in flat polygons,
+  one colour each, after Another Rift's look. So far the supertanks, peon
+  tanks, garages and helicopters, in every battle; the rest are still
+  boxes. `tools/models.py` bakes them into `data/models.txt`: a polygon
+  keeps its texture's mean colour (tracks, glass, iron) or takes the army's
+  colour at the texture's brightness, the lighter one where the original's
+  texture was a `tint`; polygons in the `pink` colour key are holes. To add
+  one: its name in `MODELS`, what `paint` makes of its textures, a `Kit`
+  (buildings keep the original's scale of 0.1, vehicles are as long as
+  their sprites, about 3x the original's). Ground vehicles tilt with the
+  ground, the supertank's gun with them (our own thick barrel over the
+  model's); shadows fall on bare land only. Palm fronds are colour-keyed
+  squares and will need polygons of our own. Mosaic as a fifth F7 mode is
+  the step after (`another-rift/src/mosaic.rs`). Pictures of both views:
+  `CHASE_OUT=folder cargo test --release chase_pictures -- --ignored`.
 - **Picture modes (built, 2026-11-27, `src/picture.rs`):** every pixel
   view goes through one setting: half blocks (1x2, each pixel its own
   colour, the default), quadrants (2x2), sextants (2x3) or octants (2x4,
@@ -428,13 +443,13 @@ of shallows, softer than a hard edge; it suits sand and rock land best
   photos) or in the pair itself (sprites, which keep their palette).
   Sprites paint natively at the mode's grid (`PixelLayer`, thin parts
   weigh 6, sprite pixels 2, ground 1); the follow view renders square
-  pixels at 2x4 a cell for the finer modes and area-averages them to the
+  pixels at 2x4 a cell and area-averages them to the mode's
   grid (`blit_square`); the strategy map, globe and pictures sample a
   colour function at each sub-pixel (`blit_fn`). The tactical terrain
   stays Braille contours over tile colours. Glyph tables are ratatui's
   `symbols::pixel`, checked against Python's Unicode 16 names. Follow
-  view frame time (`chase_frame_time`): half 1.3 ms at 160x45, quadrant
-  2.7, sextant 3.2, octant 3.5 (8.7 at 300x100). After the idea in
+  view frame time (`chase_frame_time`): half 2.8 ms at 160x45, quadrant
+  2.9, sextant 3.5, octant 3.8 (9.5 at 300x100). After the idea in
   `games/aftershock/src/av_half.c` (its luminance split; ours picks
   colour pairs). Ghostty 1.4.0 (David's) draws every glyph the
   octant table uses as its own sprites (checked in its source at the
@@ -671,7 +686,8 @@ tile colours, shading), `src/tank.rs` (supertank physics), `src/world.rs`
 (entities, path graph, combat, economy, computer player, battle probe),
 `src/game.rs` (ties the supertank, its shots, the world and particles
 together; bundled levels), `src/sprites.rs` (half-block pixel layer and
-every sprite), `src/render.rs` (views, HUD, help), `src/input.rs`,
+every sprite), `src/models.rs` (the original's 3D models),
+`src/render.rs` (views, HUD, help), `src/input.rs`,
 `data/levels/` and `data/balance.scm` (verbatim copies from the fork),
 `data/tile_colors.tsv` (generated: name, colour, flags, aliases).
 
