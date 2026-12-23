@@ -200,3 +200,119 @@ fn one_in_eight_leaves_a_crate_and_ours_never() {
     }
     assert!(w.crates.is_empty());
 }
+
+#[test]
+fn banks_fill_for_whoever_takes_them_and_send_a_plane() {
+    let mut w = empty();
+    put(&mut w, "mainbasepad", Class::Hq, Team::Player, 40.0, 50.0);
+    let b = put(&mut w, "bank", Class::Bank, Team::Neutral, 50.0, 50.0);
+    w.entities[b].planes = 1;
+    for _ in 0..30 * 120 {
+        w.step(DT);
+    }
+    // one at the start and one every 50 seconds, and nobody to fly them
+    assert_eq!(w.entities[b].crates, 3);
+    let planes = |w: &World| w.entities.iter().filter(|e| e.alive && e.class == Class::Plane).count();
+    assert_eq!(planes(&w), 0);
+    let e = put(&mut w, "engineer", Class::Vehicle, Team::Player, 50.0, 51.5);
+    assert!(w.try_capture(e));
+    let money = w.money[0];
+    let mut most = 0;
+    for _ in 0..30 * 40 {
+        let before = w.money[0];
+        w.step(DT);
+        most = most.max(w.money[0] - before);
+    }
+    assert_eq!(planes(&w), 1);
+    // a crate a trip: the three, and the one filled at 150 s
+    assert_eq!(most, 2000);
+    assert_eq!(w.money[0], money + 8000);
+}
+
+#[test]
+fn supertanks_in_reserve_and_for_money() {
+    let mut w = empty();
+    let hq = put(&mut w, "mainbasepad", Class::Hq, Team::Player, 40.0, 50.0);
+    let p = w.player_tank.unwrap();
+    w.money[0] = 25000;
+    assert_eq!(w.lives, 4);
+    assert!(w.order(Team::Player, "stank") && w.order(Team::Player, "stank"));
+    assert_eq!((w.lives, w.money[0]), (6, 5000));
+    w.money[0] = 10000;
+    // five in reserve is the most
+    assert!(!w.order(Team::Player, "stank"));
+    for left in (1..6).rev() {
+        w.hurt_by(p, 1e6, false);
+        assert_eq!((w.lives, w.outcome), (left, Outcome::Playing));
+    }
+    // the last one gone, the HQ pays for another, once
+    w.hurt_by(p, 1e6, false);
+    assert_eq!((w.lives, w.money[0], w.outcome), (1, 0, Outcome::Playing));
+    w.hurt_by(p, 1e6, false);
+    assert_eq!(w.outcome, Outcome::Lost);
+    assert_eq!(w.deaths(), 7);
+    let _ = hq;
+
+    // the computer's: three for nothing, then for money
+    let mut w = empty();
+    put(&mut w, "mainbasepad", Class::Hq, Team::Enemy, 60.0, 50.0);
+    let t = put(&mut w, "stank", Class::EnemyTank, Team::Enemy, 60.0, 52.0);
+    w.money[1] = 9999;
+    for k in 0..4 {
+        w.entities[t].alive = false;
+        assert_eq!(w.resurrect_enemy_tank(Team::Enemy), k < 3);
+    }
+    w.money[1] = 10000;
+    assert!(w.resurrect_enemy_tank(Team::Enemy) && w.money[1] == 0);
+}
+
+#[test]
+fn blasts_fade_outwards_and_hit_friend_and_foe() {
+    let mut w = empty();
+    let near = put(&mut w, "bridger", Class::Vehicle, Team::Enemy, 50.0, 50.0);
+    let far = put(&mut w, "bridger", Class::Vehicle, Team::Player, 51.25, 50.0);
+    for i in [near, far] {
+        w.entities[i].hp = 5000.0;
+    }
+    // a guided missile: 50, over 1.5 cells
+    w.damage("guided_missile", 50.0, 50.0, Some(near), Team::Player);
+    assert_eq!(w.entities[near].hp, 4950.0);
+    let took = 5000.0 - w.entities[far].hp;
+    assert!((took - 25.0).abs() < 0.5, "{took}");
+}
+
+#[test]
+fn guns_come_round_before_they_fire() {
+    for (kind, class, secs) in [("supergun", Class::Tower, 20.0), ("rocket_tank", Class::Vehicle, 1.4), ("peon_tank", Class::Vehicle, 0.6)] {
+        let mut w = empty();
+        put(&mut w, kind, class, Team::Enemy, 50.0, 50.0);
+        // behind it, a hundred and some degrees round
+        let t = put(&mut w, "bridger", Class::Vehicle, Team::Player, 47.5, 51.0);
+        w.entities[t].hp = 1e6;
+        let mut first = None;
+        for k in 0..30 * 40 {
+            w.step(DT);
+            if first.is_none() && !w.bolts.is_empty() {
+                first = Some(k as f32 * DT);
+            }
+        }
+        let first = first.unwrap();
+        assert!(first > secs && first < secs * 2.0 + 0.8, "{kind} {first}");
+    }
+}
+
+#[test]
+fn piraeus_has_the_original_river_crossing() {
+    use crate::level::Level;
+    let w = World::from_level(&Level::parse(crate::game::LEVELS[0].data).unwrap());
+    let gaps: Vec<usize> = (0..w.nodes.len()).filter(|&n| w.gap(n)).collect();
+    assert_eq!(gaps.len(), 8);
+    assert!(gaps.iter().all(|&n| w.nodes[n].y == 101.5 && (47.5..=54.5).contains(&w.nodes[n].x)));
+    // no column of the computer's turns onto it while it is open elsewhere
+    for n in 0..w.nodes.len() {
+        let links = w.nodes[n].links(Team::Enemy);
+        if links.len() > 1 && links.iter().any(|&l| !w.leads_to_gap(l, Team::Enemy)) {
+            assert!(!w.leads_to_gap(w.next_after(n, Team::Enemy).unwrap(), Team::Enemy));
+        }
+    }
+}

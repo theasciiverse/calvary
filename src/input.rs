@@ -242,7 +242,7 @@ impl Input {
             KeyCode::F(12) => self.toggle_film = true,
             KeyCode::Char('c') | KeyCode::Char('C') if !k.modifiers.contains(KeyModifiers::CONTROL) => self.center_edge = true,
             KeyCode::Char(c @ ('u' | 'U' | ',' | '.' | 'g' | 'G' | 'x' | 'X' | 'r' | 'R' | 'z' | 'Z')) => self.unit_key = Some(c.to_ascii_lowercase()),
-            KeyCode::Char(c @ ('0'..='9' | 'b' | 'B' | 'v' | 'V')) => {
+            KeyCode::Char(c @ ('0'..='9' | 'b' | 'B' | 'v' | 'V' | 'p' | 'P' | 'n' | 'N')) => {
                 let key = c.to_ascii_uppercase().to_string();
                 self.build = crate::world::BUILD_KEYS.iter().position(|k| *k == key);
             }

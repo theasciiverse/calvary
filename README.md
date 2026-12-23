@@ -69,6 +69,7 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
   junction to switch it, click or drag to select units, right-click to
   send them or to attack
 - 1 to 8 build at the garage, V a bridger, 9 0 B helicopter, jet, bomber
+- P buys a money plane, N another supertank for the reserve
   at the airbase (each map offers its own)
 - J switches the route at the nearest junction; U selects nearby units, G
   rallies them, X holds, R sends them back onto the road, Z deselects

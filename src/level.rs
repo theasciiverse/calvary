@@ -96,7 +96,7 @@ pub struct ObjectRec {
     pub links_r: Vec<usize>,
     pub links_w: Vec<usize>,
     /// For `path_object`s: a gap a bridger can span (the original's
-    /// `bridgeable_spot`, a Lisp variable; `.cmap` only).
+    /// `bridgeable_spot`, a Lisp variable).
     pub bridge: bool,
     /// For a `takeover_pad`: the objects (by index) that go over to whoever
     /// takes it (the original's `takeover_objects`, a Lisp variable;
@@ -206,6 +206,10 @@ fn read_object(data: &[u8], offset: Option<usize>, types: &[String]) -> Result<O
     let player = t.u8()?;
     let kind = types.get(type_id).cloned().unwrap_or_default();
     let (mut links_a, mut links_e) = (Vec::new(), Vec::new());
+    // the one Lisp variable worth having: `bridgeable_spot` set to the symbol
+    // `yes` (type 1, its length, its name); nothing else there is a `yes`
+    let vars = &data[offset + 6..end - OBJECT_TAIL];
+    let bridge = kind == "path_object" && vars.windows(8).any(|w| w == b"\x01\x00\x04\x00yes\x00");
     if kind == "path_object" {
         // DATA_VERSION2/3: two u32 ticks, the end index of team A's links and of
         // all links (u8 each), then (path ref, object ref[, u32 desc]) per link
@@ -227,7 +231,7 @@ fn read_object(data: &[u8], offset: Option<usize>, types: &[String]) -> Result<O
             }
         }
     }
-    Ok(ObjectRec { kind, x, y, z, theta, health, player, links_a, links_e, links_r: vec![], links_w: vec![], bridge: false, takeover: vec![] })
+    Ok(ObjectRec { kind, x, y, z, theta, health, player, links_a, links_e, links_r: vec![], links_w: vec![], bridge, takeover: vec![] })
 }
 
 impl Level {

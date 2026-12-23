@@ -655,6 +655,8 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
         "helicopter" => "heli",
         "peon_tank" => "peon",
         "cobra_tank" => "cobra",
+        "moneyplane" => "plane",
+        "stank" => "tank",
         k => k,
     };
     let entry = |kind: &'static str, tight: usize| {
@@ -861,12 +863,14 @@ const HELP: &[(&str, &str)] = &[
     ("", "COMMAND"),
     ("1 - 8, V", "build a unit at your garage, V a bridger (costs money)"),
     ("9 0 B", "build a helicopter, jet or bomber at your airbase"),
+    ("P N", "buy a money plane, or another supertank for the reserve"),
     ("J", "switch the route at the junction nearest your supertank"),
     ("Mouse click", "switch the route at a junction (◇ on the map)"),
     ("T", "turret lock: track the nearest enemy in gun range"),
     ("", "Units drive the paths to the enemy base; money planes fly bank crates home."),
     ("", "Engineers capture banks and towers; bridgers span gaps (╳ on the map)."),
     ("", "Kills earn upgrades for your next supertank. Park at your HQ to rearm."),
+    ("", "Blasts hurt your own side too, less the further from the middle."),
     ("", "Drive over a crate for armor, shells, rockets or money; it lasts 20 s."),
     ("", "Destroy the enemy HQ to win."),
     ("[ ]", "previous / next level"),

@@ -1209,7 +1209,8 @@ mod tests {
     /// at home until 2:00, standing in for the supertank's work
     /// (`CLEAR_EVERY=30`: clear every 30 s instead, a closer escort). `RUST_LOG=info` shows the battle's log,
     /// `TRUCKS=1` where the supply trucks are each minute, and `MAP=file`
-    /// probes a `.cmap` in place of the built-in one.
+    /// probes a `.cmap` in place of the built-in one, `SEED=n` another
+    /// battle on the same map.
     #[test]
     #[ignore]
     fn mission_report() {
@@ -1218,13 +1219,17 @@ mod tests {
         let file = std::env::var("MAP").ok().map(|p| std::fs::read_to_string(p).unwrap());
         let level = file.map_or_else(|| map(&MISSIONS[n - 1]).unwrap().0, |t| crate::cmap::parse(&t).unwrap().0);
         let mut w = World::from_level(&level);
+        // another battle on the same map
+        for _ in 0..std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0u32) {
+            w.shuffle();
+        }
         let supertank = std::env::var("SUPERTANK").is_ok();
         let every: usize = std::env::var("CLEAR_EVERY").ok().and_then(|m| m.parse().ok()).unwrap_or(60);
         // when the stand-in starts (a race is decided before two minutes)
         let from: usize = std::env::var("CLEAR_FROM").ok().and_then(|m| m.parse().ok()).unwrap_or(120);
         // structures the stand-in leaves for the army to take (`SPARE=supergun`)
         let spare: Vec<String> = std::env::var("SPARE").map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default();
-        let units: Vec<&'static str> = crate::world::BUILDABLE.iter().copied().filter(|k| *k != "bridger" && w.offers(Team::Player, k)).collect();
+        let units: Vec<&'static str> = crate::world::BUILDABLE.iter().copied().filter(|k| !matches!(*k, "bridger" | "moneyplane" | "stank") && w.offers(Team::Player, k)).collect();
         for s in 0..900 {
             if s % 60 == 5 {
                 w.order(Team::Player, "bridger");

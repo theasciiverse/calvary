@@ -299,8 +299,9 @@ once player P has hit them N times (the HUD shows `HOLY n/N`). Our units
 and our allies' hold fire when their shot would land on one, so the rule
 mostly tests the player's own aim (the original had no such zones).
 Roads run over open ground: a test checks every mission's but Piraeus,
-whose original road crosses its river at nodes 47.5 to 54.5, 101.5 (bridge
-spots in the original's data that the reader does not take in yet).
+whose original road crosses its river on eight bridge spots, 47.5 to 54.5,
+101.5. The computer does not turn onto a road that comes to an unbridged
+gap while another branch is open (`leads_to_gap`).
 Rubble (`rubble`, Calvary's own) blocks a road and anything that drives,
 the supertank included, 1.8 cells round, until an engineer of any side
 comes up and clears it; units on a road wait at it. The keyhole
@@ -624,10 +625,8 @@ of shallows, softer than a hard edge; it suits sand and rock land best
    aircraft bursts at its height. So a heavy rocket (radius 2) on the
    ground catches a helicopter over it but not a jet; a nuke catches
    both. A body's size widens the reach sideways only, so ground blasts
-   are unchanged. Still ours, not the original's: full damage across the
-   whole radius (the original falls off linearly to nothing at the
-   edge), and blasts spare our own side (the original's "smack up
-   everyone").
+   are unchanged. Damage falls off to nothing at the edge, and blasts hit
+   friend and foe (2026-12-23).
 7. **Sound (done, 2026-10-04).** The 15 original tracks (`data/music`)
    and the original sfx set (`data/sfx`, 102 files) are bundled and the
    ones in use are compiled into the binary (`src/audio.rs`), decoded by
@@ -702,7 +701,8 @@ python3 tools/tile_colors.py     # rebake data/tile_colors.tsv (needs Pillow)
 Controls: W/S throttle gear (sticky: R, N, 1, 2, 3, so driving works on
 terminals that never report key release), A/D turn, Q/E turret, SPACE main
 gun, F machine gun, ENTER rocket (two), 1-8 build at the garage, V
-bridger, 9/0/B helicopter/jet/bomber at the airbase,
+bridger, 9/0/B helicopter/jet/bomber at the airbase, P a money plane, N a
+supertank for the reserve,
 J switch route at the nearest junction (or click a junction), unit
 commands (click/drag select, right-click to move or attack; U , . G X R Z), T turret lock (tracks the nearest
 enemy within 14 cells and aims shells at its height), TAB
@@ -1160,14 +1160,7 @@ sprite with a ground shadow, flying low along routes.
 The whole game, code and port against the original's source. The bugs
 found were fixed the same night; where the port plays differently from the
 original on purpose or by oversight, and a change would move the balance of
-all 40 missions, it was left for David to decide. What is still open, read
-in the source, not measured in play:
-
-- **Turning.** Vehicles' guns turn before they fire; ours aim at once
-  (towers and turrets turn theirs).
-- **Money.** Neutral banks fill up from the start; taken banks fly planes.
-- **Lives.** Four supertanks and more for 10000 each; ours three. The
-  computer's first three replacements are free; ours always cost 10000.
+all 40 missions, it was left for David to decide. Nothing on that list is open any more.
 
 Closed the same day, at David's word (`src/world/original.rs` checks each
 against the original's numbers):
@@ -1197,6 +1190,34 @@ against the original's numbers):
   rocket or $1000, with the original's models (lids colored by contents) and
   sounds. The computer's supertanks take them too. Ours: picked up within
   0.9 cells, the original's 0.5.
+
+Closed on 2026-12-23 too, the last of the list:
+
+- **Banks** fill from the start, nobody's too (first crate at once, one
+  every 500 ticks, ten at most), and send up a money plane of their own
+  when first taken (`Entity::planes`; the ones a map places are their
+  side's). A plane carries one crate a trip. P buys another at a bank, $500.
+- **Supertanks**: one in the field and three in reserve (`START_LIVES` 4), N
+  buys more at the HQ for 10000 (five in reserve at most). With the last one
+  lost, the HQ buys the next by itself if it can pay (ours). The computer's
+  first three replacements are free too, on maps that place it one. The kill
+  ratio divides by those lost (`World::lost`), as bought ones do not count.
+  P and N are ordinary entries of the build bar (`BUILDABLE`).
+- **Guns come round** (`swing`): 0.2 rad a tick for peon tanks, cobras and
+  base launchers, 0.1 for rocket tanks, turrets and towers, 0.01 for the
+  supergun (half a turn takes half a minute, so go round it). The electric
+  car has no turret: it fires ahead only, and turns on the spot when it
+  stands. The supergun's shots at random spots are not ported.
+- **Blasts** do all their damage to what they hit and less further out,
+  down to nothing at the edge, to friend and foe alike, the player's
+  supertank included. The trike hurts only what it runs into.
+- **Piraeus's bridge spots**: `level.rs` reads `bridgeable_spot` out of the
+  saved Lisp variables (the symbol `yes`), eight nodes on `test`, marked in
+  `piraeus.cmap` too.
+
+The probe takes `SEED=n` for another battle on the same map; with four seeds
+each, all 160 are won (after guns for our base at Cairo and smaller raids
+at Suez).
 
 All 40 missions were probed again. With the stand-in all are won; Rome, the
 Loire and Suez were lost at first (enemy columns no longer stop at the first

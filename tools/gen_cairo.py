@@ -36,6 +36,9 @@ obj("bank", 1, 72.5, 4.5, 0, 4000)
 obj("moneyplane", 1, 72.5, 4.5, 0, 0)
 obj("stank", 1, 66.5, 26.5, SOUTH, 1000)
 # the Europeans, round their HQ at (67.5, 75.8)
+# our base had no guns of its own against the first column
+for kind, x, y, hp in [("turret", 61.5, 27.5, 200), ("turret", 67.5, 30.5, 200), ("tower_missile", 65.5, 32.5, 1000)]:
+    obj(kind, 1, x, y, 0, hp)
 obj("garage", 2, 70.5, 83.5, 0, 1000)
 obj("bank", 2, 72.5, 70.5, 0, 4000)
 obj("moneyplane", 2, 72.5, 70.5, 0, 0)

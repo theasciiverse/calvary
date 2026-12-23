@@ -117,4 +117,4 @@ for k, y in enumerate(CROSSINGS):
         m.obj("cabin_small", 4, x, y + 3.5, 0, 100)
 
 m.write(sys.argv[1], LEGEND, tile, height, "Cairo_Egypt.mp3", [f"reach 1 car {POST[0]} {POST[1]} 5 4"], ["no mainbasepad 1", "lost 1 car 3"],
-        build=["peon_tank", "rocket_tank", "trike", "engineer", "bridger"], money=[10000, 6000, 4000])
+        build=["peon_tank", "rocket_tank", "trike", "engineer", "bridger"], money=[10000, 5000, 3000])

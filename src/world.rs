@@ -3,7 +3,7 @@
 //! combat, money and the computer player.
 //!
 //! Rules follow the original data: `balance.scm` for unit and weapon numbers,
-//! `scheme/start.scm` (10000 starting money, 3 supertank lives) and
+//! `scheme/start.scm` (10000 starting money, 3 supertanks in reserve) and
 //! `scheme/classes.scm` (banks pay a 2000 crate every 500 ticks, garages
 //! deploy one unit per 10 ticks). Player 1 in the level is the human (team A,
 //! follows the A links), player 2 the computer (team E), player 0 neutral.
@@ -20,7 +20,10 @@ use crate::level::Level;
 use std::collections::{HashMap, VecDeque};
 
 pub const START_MONEY: i32 = 10000;
-pub const START_LIVES: u32 = 3;
+/// The supertank in the field and the three `num_stank_lives` behind it.
+pub const START_LIVES: u32 = 4;
+/// The most that may wait in reserve (`objs/stank_factory.cpp`).
+const MOST_SPARE: u32 = 5;
 const BANK_CRATE: i32 = 2000;
 const CRATE_CAPACITY: i32 = 10;
 
@@ -62,6 +65,17 @@ fn salvo(kind: &str) -> Option<u32> {
     match kind {
         "tower_electric" => Some(20),
         "tower_missile" => Some(6),
+        _ => None,
+    }
+}
+/// How far a gun comes round in a tick, for what has one that turns; it
+/// fires once it is nearer its target than that (`objs/peontank.cpp`,
+/// `rocktank.cpp`, `turret.cpp`, `supergun.cpp`, ...).
+fn swing(kind: &str) -> Option<f32> {
+    match kind {
+        "tower_electric" | "tower_missile" | "turret" | "popup_turret" | "verybiggun" | "rocket_tank" => Some(0.1),
+        "peon_tank" | "cobra_tank" | "base_launcher" | "gunport" | "battleship" => Some(0.2),
+        "supergun" => Some(0.01),
         _ => None,
     }
 }
@@ -165,7 +179,7 @@ pub const ICE_STRENGTH: f32 = 600.0;
 
 /// What the garage (keys 1-8, V) and the airbase (9, 0, B) offer, in the
 /// order the HUD lists them.
-pub const BUILDABLE: [&str; 12] = [
+pub const BUILDABLE: [&str; 14] = [
     "peon_tank",
     "electric_car",
     "rocket_tank",
@@ -178,8 +192,11 @@ pub const BUILDABLE: [&str; 12] = [
     "helicopter",
     "jet",
     "bomber",
+    // from a bank and from the HQ, on every map that has them
+    "moneyplane",
+    "stank",
 ];
-pub const BUILD_KEYS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "V", "9", "0", "B"];
+pub const BUILD_KEYS: [&str; 14] = ["1", "2", "3", "4", "5", "6", "7", "8", "V", "9", "0", "B", "P", "N"];
 /// Built at the airbase and flown along its (the original's pink) routes.
 pub const AIR_UNITS: [&str; 3] = ["helicopter", "jet", "bomber"];
 
@@ -355,6 +372,8 @@ pub struct Entity {
     pub crates: i32,
     /// Planes: the bank they serve.
     pub bank: Option<usize>,
+    /// Banks: money planes of its own still to send up.
+    planes: u32,
     /// Computer units waiting at the garage for the rest of their convoy.
     pub held: bool,
     pub order: Order,
@@ -406,6 +425,7 @@ impl Entity {
             flash: 0.0,
             crates: 0,
             bank: None,
+            planes: 0,
             held: false,
             order: Order::Route,
             home: (0.0, 0.0),
@@ -645,7 +665,12 @@ pub struct World {
     /// Sounds for the audio layer, drained by the main loop.
     pub sounds: Vec<Sfx>,
     pub money: [i32; 5],
+    /// Supertanks: the one in the field and those in reserve.
     pub lives: u32,
+    /// Supertanks lost so far.
+    lost: u32,
+    /// The computer sides' supertanks in reserve.
+    spare: [u32; 5],
     pub player_tank: Option<usize>,
     pub messages: VecDeque<(f32, String)>,
     pub outcome: Outcome,
@@ -813,6 +838,14 @@ impl World {
             e.pose = Pose::default();
             entities.push(e);
         }
+        // each bank has one money plane to send up (`moneyplanes`); those the
+        // map put in the air already are a side's own
+        for b in 0..entities.len() {
+            let team = entities[b].team;
+            if entities[b].class == Class::Bank && !entities.iter().any(|e| e.class == Class::Plane && e.team == team) {
+                entities[b].planes = 1;
+            }
+        }
         for (oi, o) in level.objects.iter().enumerate() {
             if let Some(e) = entity_of[oi] {
                 entities[e].takeover = o.takeover.iter().filter_map(|&t| entity_of.get(t).copied().flatten()).collect();
@@ -826,6 +859,8 @@ impl World {
             sounds: Vec::new(),
             money: level.money.unwrap_or([START_MONEY; 5]),
             lives: START_LIVES,
+            lost: 0,
+            spare: [START_LIVES - 1; 5],
             player_tank,
             messages: VecDeque::new(),
             outcome: Outcome::Playing,
@@ -855,7 +890,7 @@ impl World {
             burn_clock: 0.0,
             queues: Default::default(),
             deploy_timer: [0.0; 5],
-            bank_timer: BANK_INTERVAL,
+            bank_timer: 0.0,
             ai_timer: [5.0; 5],
             ai_form: [None; 5],
             ai_place: [0; 5],
@@ -890,6 +925,12 @@ impl World {
             w.player_tank.map(|i| (w.entities[i].x, w.entities[i].y))
         );
         w
+    }
+
+    /// Other luck, for the mission probe.
+    #[cfg(test)]
+    pub fn shuffle(&mut self) {
+        self.rand();
     }
 
     fn rand(&mut self) -> f32 {
@@ -989,6 +1030,11 @@ impl World {
     /// Order a unit from `team`'s garage. Returns false when it cannot be paid for
     /// or there is no garage.
     pub fn order(&mut self, team: Team, kind: &'static str) -> bool {
+        match kind {
+            "stank" => return team == Team::Player && self.buy_supertank(),
+            "moneyplane" => return team == Team::Player && self.buy_plane(),
+            _ => {}
+        }
         let Some(stats) = balance::unit(kind) else { return false };
         if !self.can_build(kind) || self.find(factory_for(kind), team).is_none() || self.money[team.index()] < stats.cost {
             return false;
@@ -999,14 +1045,51 @@ impl World {
         true
     }
 
+    /// Another supertank for the player's reserve, from the HQ.
+    pub fn buy_supertank(&mut self) -> bool {
+        let cost = balance::unit("stank").map_or(10000, |s| s.cost);
+        if self.find(Class::Hq, Team::Player).is_none() || self.lives > MOST_SPARE || self.money[0] < cost {
+            return false;
+        }
+        self.money[0] -= cost;
+        self.lives += 1;
+        self.say(format!("Another supertank bought: {} in all", self.lives));
+        true
+    }
+
+    /// Another money plane, from one of the player's banks.
+    pub fn buy_plane(&mut self) -> bool {
+        let cost = balance::unit("moneyplane").map_or(500, |s| s.cost);
+        if self.money[0] < cost {
+            return false;
+        }
+        let Some(b) = self.random_bank(Team::Player) else { return false };
+        self.money[0] -= cost;
+        self.launch_plane(b);
+        self.say("Another money plane is up");
+        true
+    }
+
+    fn launch_plane(&mut self, bank: usize) {
+        let b = &self.entities[bank];
+        let mut e = Entity::shown("moneyplane", Class::Plane, b.team, balance::unit("moneyplane").map_or(50.0, |s| s.health as f32));
+        (e.x, e.y, e.home, e.bank) = (b.x, b.y, (b.x, b.y), Some(bank));
+        self.entities.push(e);
+    }
+
     /// Whether this map's factories offer `kind` at all.
     pub fn can_build(&self, kind: &str) -> bool {
-        self.build.as_ref().is_none_or(|b| b.iter().any(|k| k == kind))
+        // (a map's list is about its garage and airbase)
+        matches!(kind, "stank" | "moneyplane") || self.build.as_ref().is_none_or(|b| b.iter().any(|k| k == kind))
     }
 
     /// Whether `team` has a factory that builds `kind` on this map.
     pub fn offers(&self, team: Team, kind: &str) -> bool {
-        self.can_build(kind) && self.find(factory_for(kind), team).is_some()
+        match kind {
+            "stank" => self.find(Class::Hq, team).is_some(),
+            "moneyplane" => self.find(Class::Bank, team).is_some(),
+            _ => self.can_build(kind) && self.find(factory_for(kind), team).is_some(),
+        }
     }
 
     /// A bridge spot with no bridge standing on it.
@@ -1159,6 +1242,9 @@ impl World {
             return None;
         }
         let choice = if team == Team::Player { self.route_choice.get(&node).copied().unwrap_or(0) } else { (node * 7 + self.time as usize / 30) % links.len() };
+        // the computer does not send anyone up to a gap nobody has bridged
+        // while another way is open
+        let choice = if team == Team::Player { choice } else { (0..links.len()).map(|k| (choice + k) % links.len()).find(|&k| !self.leads_to_gap(links[k], team)).unwrap_or(choice) };
         Some(links[choice.min(links.len() - 1)])
     }
 
@@ -1340,9 +1426,17 @@ impl World {
         if self.bank_timer <= 0.0 {
             self.bank_timer += BANK_INTERVAL;
             for e in &mut self.entities {
-                if e.alive && e.class == Class::Bank && e.team.fights() {
+                // (nobody's banks fill up too, for whoever takes them)
+                if e.alive && e.class == Class::Bank {
                     e.crates = (e.crates + 1).min(CRATE_CAPACITY);
                 }
+            }
+        }
+        for b in 0..self.entities.len() {
+            let e = &mut self.entities[b];
+            if e.alive && e.class == Class::Bank && e.team.fights() && e.planes > 0 {
+                e.planes -= 1;
+                self.launch_plane(b);
             }
         }
         for i in 0..self.entities.len() {
@@ -1388,9 +1482,9 @@ impl World {
                 self.radio("narrative/money_received_22khz.mp3");
             }
         } else if self.entities[goal].crates > 0 {
-            let n = self.entities[goal].crates;
-            self.entities[goal].crates = 0;
-            self.entities[i].crates = n * BANK_CRATE;
+            // one crate a trip
+            self.entities[goal].crates -= 1;
+            self.entities[i].crates = BANK_CRATE;
         }
     }
 
@@ -1454,10 +1548,15 @@ impl World {
         let cost = balance::unit("stank").map_or(10000, |s| s.cost);
         let Some(hq) = self.find(Class::Hq, side) else { return false };
         let Some(tank) = self.entities.iter().position(|e| e.class == Class::EnemyTank && e.team == side) else { return false };
-        if self.money[side.index()] < cost {
+        // the first three cost nothing (`num_stank_lives`)
+        let s = side.index();
+        if self.spare[s] > 0 {
+            self.spare[s] -= 1;
+        } else if self.money[s] >= cost {
+            self.money[s] -= cost;
+        } else {
             return false;
         }
-        self.money[side.index()] -= cost;
         let (x, y) = (self.entities[hq].x + 2.0, self.entities[hq].y);
         let e = &mut self.entities[tank];
         e.alive = true;
@@ -1629,17 +1728,33 @@ impl World {
             let e = &mut self.entities[i];
             e.spin = (e.spin - dt).max(0.0);
         }
+        // nor any reason to keep the gun to one side
+        if let (None, Class::Vehicle, Some(rate)) = (target, class, swing(&kind)) {
+            let e = &mut self.entities[i];
+            let off = (e.turret + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            e.turret = off - off.clamp(-ORIGINAL_HZ * rate * dt, ORIGINAL_HZ * rate * dt);
+        }
         if let Some(t) = target {
             let d = self.dist(i, t) - self.entities[t].radius();
             let (tx, ty) = (self.entities[t].x, self.entities[t].y);
             let e = &mut self.entities[i];
             let aim = (ty - e.y).atan2(tx - e.x);
-            // towers and turrets have to bring their guns round, 0.1 a tick
+            // guns have to come round before they fire
             let mut aimed = true;
-            if matches!(kind.as_str(), "tower_electric" | "tower_missile" | "turret" | "popup_turret") {
-                let off = (aim - e.heading - e.turret + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-                e.turret += off.clamp(-ORIGINAL_HZ * 0.1 * dt, ORIGINAL_HZ * 0.1 * dt);
-                aimed = off.abs() < 0.1;
+            let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            if let Some(rate) = swing(&kind) {
+                let off = wrap(aim - e.heading - e.turret);
+                e.turret += off.clamp(-ORIGINAL_HZ * rate * dt, ORIGINAL_HZ * rate * dt);
+                aimed = off.abs() < rate;
+            } else if kind == "electric_car" {
+                // no turret: it fires ahead, and turns on the spot to do it
+                // where it stands (`objs/eleccar.cpp`)
+                let off = wrap(aim - e.heading);
+                aimed = off.abs() < std::f32::consts::FRAC_PI_4;
+                e.turret = 0.0;
+                if !aimed && (order == Order::Hold || e.next_node.is_none() || matches!(order, Order::Attack(_)) && d <= wrange) {
+                    e.heading += off.clamp(-ORIGINAL_HZ * 0.2 * dt, ORIGINAL_HZ * 0.2 * dt);
+                }
             } else {
                 e.turret = aim - e.heading;
             }
@@ -1649,10 +1764,15 @@ impl World {
             }
             if matches!(kind.as_str(), "trike" | "bomb_truck") {
                 if d <= 0.6 {
-                    let w = if kind == "trike" { "trike" } else { "bomb_truck" };
                     let (x, y) = (e.x, e.y);
                     e.alive = false;
-                    self.damage(w, x, y, Some(t), team);
+                    if kind == "trike" {
+                        // the trike hurts only what it runs into (`objs/trike.cpp`)
+                        let amount = balance::weapon("trike").map_or(1000.0, |w| w.damage_to(&self.entities[t].kind));
+                        self.hurt_by(t, amount, false);
+                    } else {
+                        self.damage("bomb_truck", x, y, Some(t), team);
+                    }
                     self.blasts.push(Blast { x, y, power: 2.0, snow: false });
                     return;
                 }
@@ -2385,6 +2505,22 @@ impl World {
         }
     }
 
+    /// Whether the road from `node` comes to an unbridged gap before the next
+    /// junction.
+    fn leads_to_gap(&self, node: usize, team: Team) -> bool {
+        let mut at = node;
+        for _ in 0..40 {
+            if self.gap(at) {
+                return true;
+            }
+            match self.nodes[at].links(team) {
+                [next] => at = *next,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// A road closed by open water: walking back from `node` to the last
     /// junction before it, that junction and a branch of it whose way out is
     /// not water.
@@ -2598,7 +2734,7 @@ impl World {
 
     /// Supertanks lost so far.
     pub fn deaths(&self) -> u32 {
-        START_LIVES - self.lives
+        self.lost
     }
 
     /// The original's kill ratio: points per supertank lost (at least one).
@@ -2651,26 +2787,29 @@ impl World {
         self.shake_cornices(x, y, w.radius);
         self.crack_ice(x, y, w.radius, w.damage);
         self.strike_holy(x, y, w.radius, team);
-        let victims: Vec<usize> = if w.area {
+        let victims: Vec<(usize, f32)> = if w.area {
             // a blast goes off where the shot meets its target: up in the
             // air on an aircraft it was aimed at, else on the ground; its
             // reach counts height, so a small blast on the ground misses
             // what flies over it
             let h = direct.map_or(0.0, |d| self.entities[d].flight_height());
             (0..self.entities.len())
-                .filter(|&j| {
+                .filter_map(|j| {
                     let e = &self.entities[j];
                     // a body's size widens the reach sideways only, so on
                     // the ground this is the reach it always was
                     let side = ((e.x - x).hypot(e.y - y) - e.radius()).max(0.0);
                     let d = side.hypot(e.flight_height() - h);
-                    e.is_target() && team.hostile(e.team) && (Some(j) == direct || d <= w.radius)
+                    // all of it to what it hit, less and less further out,
+                    // and to whoever stands there: friend or foe (`g1_apply_damage`)
+                    let share = if Some(j) == direct { 1.0 } else { 1.0 - d / w.radius };
+                    (e.is_target() && share > 0.0).then_some((j, share))
                 })
                 .collect()
         } else {
-            direct.into_iter().filter(|&j| self.entities[j].is_target() && team.hostile(self.entities[j].team)).collect()
+            direct.into_iter().filter(|&j| self.entities[j].is_target() && team.hostile(self.entities[j].team)).map(|j| (j, 1.0)).collect()
         };
-        for j in victims {
+        for (j, share) in victims {
             if let Some(a) = from {
                 self.turn_on(j, a);
             }
@@ -2679,7 +2818,7 @@ impl World {
                 self.burns.push((j, amount, w.radius as u32, by_stank));
                 self.entities[j].flash = 0.15;
             } else {
-                self.hurt_by(j, amount, by_stank);
+                self.hurt_by(j, amount * share, by_stank);
             }
         }
     }
@@ -2773,6 +2912,11 @@ impl World {
             self.sound("explosion/generic.mp3", Some((x, y)), 1.0);
             self.radio("narrative/supertank_lost_22khz.mp3");
             self.lives = self.lives.saturating_sub(1);
+            self.lost += 1;
+            // the last one gone: another, while the HQ stands and can pay
+            if self.lives == 0 && self.buy_supertank() {
+                log::info!("the last supertank replaced for money");
+            }
             if self.lives == 0 {
                 self.entities[j].alive = false;
                 self.outcome = Outcome::Lost;
@@ -3643,10 +3787,8 @@ mod rules {
         w.ai_timer = [f32::MAX; 5];
         let planes = w.entities.iter().filter(|e| e.class == Class::Plane && e.team == Team::Player).count();
         assert!(planes > 0, "the level places money planes at the banks");
-        for _ in 0..30 * 49 {
-            w.step(1.0 / 30.0);
-        }
-        assert_eq!(w.money[0], START_MONEY, "no money before the first crate");
+        w.step(1.0 / 30.0);
+        assert_eq!(w.money[0], START_MONEY, "no money before the first crate is home");
         for _ in 0..30 * 60 {
             w.step(1.0 / 30.0);
         }

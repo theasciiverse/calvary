@@ -4,7 +4,7 @@ height = 150
 music = "Greece.mp3"
 win = ["no mainbasepad 2"]
 lose = ["no mainbasepad 1"]
-build = ["peon_tank", "electric_car", "rocket_tank", "trike", "engineer", "helicopter", "jet"]
+build = ["peon_tank", "electric_car", "rocket_tank", "trike", "engineer", "bridger", "helicopter", "jet"]
 money = [10000, 20000, 0]
 legend = """
 ! 1 greecestreetcorner
@@ -923,14 +923,14 @@ palmtree1 4 40.615417 101.943504 0 100
 path_object 3 43.12941 101.50727 0 4000 A:562 E:547
 path_object 0 45.5 101.5 0 4000 A:564 E:561
 bridge_end 4 46.5 101.5 0 100
-path_object 0 47.5 101.5 0 4000 A:565 E:562
-path_object 0 48.5 101.5 0 4000 A:566 E:564
-path_object 0 49.5 101.5 0 4000 A:567 E:565
-path_object 0 50.5 101.5 0 4000 A:568 E:566
-path_object 0 51.5 101.5 0 4000 A:569 E:567
-path_object 0 52.5 101.5 0 4000 A:570 E:568
-path_object 0 53.5 101.5 0 4000 A:571 E:569
-path_object 0 54.5 101.5 0 4000 A:572 E:570
+path_object 0 47.5 101.5 0 4000 A:565 E:562 bridge
+path_object 0 48.5 101.5 0 4000 A:566 E:564 bridge
+path_object 0 49.5 101.5 0 4000 A:567 E:565 bridge
+path_object 0 50.5 101.5 0 4000 A:568 E:566 bridge
+path_object 0 51.5 101.5 0 4000 A:569 E:567 bridge
+path_object 0 52.5 101.5 0 4000 A:570 E:568 bridge
+path_object 0 53.5 101.5 0 4000 A:571 E:569 bridge
+path_object 0 54.5 101.5 0 4000 A:572 E:570 bridge
 path_object 0 56.500126 101.50077 0 4000 A:548 E:571
 path_object 0 69.92275 101.06169 0 4000 A:533 E:612,554
 palmtree1 4 80.55381 102.37161 0 100

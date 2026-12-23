@@ -5,7 +5,7 @@ music = "Cairo_Egypt.mp3"
 win = ["reach 1 car 9.5 44.5 5 4"]
 lose = ["no mainbasepad 1", "lost 1 car 3"]
 build = ["peon_tank", "rocket_tank", "trike", "engineer", "bridger"]
-money = [10000, 6000, 4000]
+money = [10000, 5000, 3000]
 legend = '''
 W 6 egyptwater1
 w 6 egyptwater4

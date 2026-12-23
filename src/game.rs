@@ -265,11 +265,17 @@ impl Game {
     pub fn order(&mut self, slot: usize) {
         let Some(&kind) = BUILDABLE.get(slot) else { return };
         if !self.world.order(Team::Player, kind) {
-            let (factory, name) = if crate::world::flies(kind) { (Class::Airbase, "no airbase") } else { (Class::Garage, "no garage") };
+            let (factory, name) = if kind == "stank" {
+                (Class::Hq, "no HQ")
+            } else if kind == "moneyplane" {
+                (Class::Bank, "no bank")
+            } else if crate::world::flies(kind) { (Class::Airbase, "no airbase") } else { (Class::Garage, "no garage") };
             let why = if !self.world.can_build(kind) {
                 "not on this map"
             } else if self.world.find(factory, Team::Player).is_none() {
                 name
+            } else if kind == "stank" && self.world.lives > 5 {
+                "five in reserve is all it holds"
             } else {
                 "not enough money"
             };
