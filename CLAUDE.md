@@ -1237,6 +1237,13 @@ at some twenty others: it is about the game. No comparing with the original
 modes are four looks to choose from. Golgotha may be named. The Asciiverse
 logo is at the top, in Play and in the footer.
 
+The writing tells the story in the game's own voices (David: the first
+draft's slogans were "poor and unexciting"): Kruese's press conference and
+the Shakespeare from crack.com's script page, lines from its press releases
+(`references/Golgotha/crack-com-story/`), Reid's briefings as captions.
+Quotation marks only round words that are really in those sources. Headings
+are Big Shoulders Stencil; the coding font only where there is code.
+
 The film behind the title (`img/hero.mp4`) and the pictures are staged and
 drawn by the game's own renderer: `docs/shots.txt` lists the scenes, the
 ignored test `photo` in `src/chase.rs` takes them (`CHASE_OUT=folder
