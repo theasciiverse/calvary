@@ -1,7 +1,8 @@
 @font-face{font-family:"Iosevka Term AV";font-weight:400;font-display:swap;src:url(fonts/IosevkaTerm-Regular.sub.woff2) format("woff2")}
 @font-face{font-family:"Iosevka Term AV";font-weight:700;font-display:swap;src:url(fonts/IosevkaTerm-Bold.sub.woff2) format("woff2")}
 @font-face{font-family:"Plex Sans";font-weight:400;font-display:swap;src:url(fonts/IBMPlexSans-400-latin.woff2) format("woff2")}
-@font-face{font-family:"Plex Mono";font-weight:700;font-display:swap;src:url(fonts/IBMPlexMono-700-latin.woff2) format("woff2")}
+@font-face{font-family:"Plex Sans";font-weight:600 700;font-display:swap;src:url(fonts/IBMPlexSans-600-latin.woff2) format("woff2")}
+@font-face{font-family:"Big Shoulders Stencil";font-weight:800;font-display:swap;src:url(fonts/BigShouldersStencil-800-latin.woff2) format("woff2")}
 :root{--bg:#07090c;--panel:#0e1319;--line:#232b35;--fg:#e6e3da;--dim:#9aa3ad;--amber:#ffb02e;--sand:#e0bd78;--green:#5fd068}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;background:var(--bg)}
@@ -14,22 +15,24 @@ img{display:block;max-width:100%;height:auto} figure{margin:0} p{margin:0 0 16px
 .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,9,12,.8),rgba(7,9,12,.25) 46%,transparent 60%),linear-gradient(0deg,var(--bg),transparent 16%)}
 .bar{position:absolute;z-index:2;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:20px;padding:20px 4vw}
 .av img{width:190px} .bar span{display:flex;gap:28px}
-.bar span a{font:700 .9rem "Plex Mono",monospace;color:var(--fg);text-decoration:none} .bar span a:hover{color:var(--amber)}
+.bar span a{font:700 .9rem "Plex Sans",system-ui,sans-serif;color:var(--fg);text-decoration:none} .bar span a:hover{color:var(--amber)}
 .pitch{position:absolute;z-index:1;left:4vw;top:50%;transform:translateY(-46%);width:min(46vw,760px)}
 .hero h1{margin:0 0 30px}
 #title{display:grid;grid-template-columns:repeat(41,1fr);filter:drop-shadow(0 5px 0 rgba(0,0,0,.8))}
 #title i{aspect-ratio:1/1.12}
-.tagline{font-size:clamp(1.3rem,2.3vw,2.1rem);line-height:1.35;margin:0 0 26px;text-shadow:0 2px 8px #000}
-.risen{font:700 clamp(1rem,1.5vw,1.3rem)/1.4 "Plex Mono",monospace;color:var(--amber);margin:0 0 20px;text-shadow:0 2px 6px #000}
+.tagline{font-size:clamp(1.2rem,2.05vw,1.9rem);line-height:1.35;margin:0 0 26px;text-shadow:0 2px 8px #000}
+.risen{font:700 clamp(1rem,1.5vw,1.3rem)/1.4 "Plex Sans",system-ui,sans-serif;color:var(--amber);margin:0 0 20px;text-shadow:0 2px 6px #000}
 .facts{margin:16px 0 0;font-size:.98rem;text-shadow:0 1px 6px #000}
 .cta{display:flex;flex-wrap:wrap;gap:12px}
-.btn{display:inline-block;font:700 1rem "Plex Mono",monospace;padding:14px 24px;border:1px solid var(--fg);background:rgba(7,9,12,.7);color:var(--fg);text-decoration:none}
+.btn{display:inline-block;font:700 1rem "Plex Sans",system-ui,sans-serif;padding:14px 24px;border:1px solid var(--fg);background:rgba(7,9,12,.7);color:var(--fg);text-decoration:none}
 .btn:hover{border-color:var(--amber);color:var(--amber)}
 .btn.primary{background:var(--amber);border-color:var(--amber);color:#181003} .btn.primary:hover{background:#ffc763;color:#181003}
 main>section{max-width:1200px;margin:0 auto 110px;padding:0 24px}
-h2{font:700 clamp(1.6rem,3.4vw,2.5rem)/1.15 "Plex Mono",monospace;color:var(--amber);margin:0 0 18px}
-h3{font:700 1.1rem "Plex Mono",monospace;color:var(--fg);margin:0 0 12px}
-.lead{padding-top:70px!important;margin-bottom:56px!important;text-align:center;font-size:clamp(1.15rem,2.1vw,1.5rem)} .lead p{max-width:860px;margin:auto}
+h2{font:800 clamp(2.2rem,4.8vw,3.7rem)/1 "Big Shoulders Stencil",Impact,sans-serif;text-wrap:balance;color:var(--amber);margin:0 0 18px}
+h3{font:700 1.1rem "Plex Sans",system-ui,sans-serif;color:var(--fg);margin:0 0 12px}
+.scene,.verse{text-align:center;padding-top:84px!important} main>.scene{margin-bottom:64px;max-width:920px}
+.scene dl{margin:0 0 20px} .scene dt{color:var(--sand);font-weight:600;font-size:1rem} .scene dd{margin:2px 0 26px;font-size:clamp(1.25rem,2.4vw,1.75rem);line-height:1.4}
+.by{color:var(--dim);font-size:.95rem} .verse{padding-top:0!important} .verse blockquote{margin:0 0 16px;font-size:clamp(1.3rem,2.8vw,2.1rem);line-height:1.4;font-style:italic}
 .screen{background:#0a0c0e;aspect-ratio:1200/864;overflow:hidden} .screen.on{aspect-ratio:auto} .screen img{width:100%;height:100%;object-fit:cover}
 main>.row{display:grid;grid-template-columns:1.55fr 1fr;gap:48px;align-items:center;max-width:1360px}
 .row img{width:100%} .row.flip{grid-template-columns:1fr 1.55fr} .row.flip img{order:2}
@@ -37,12 +40,11 @@ main>.row.team{grid-template-columns:1.2fr 1fr;max-width:1100px}
 .wide>p{max-width:760px}
 .acts{list-style:none;counter-reset:a;margin:30px 0 40px;padding:0}
 .acts li{counter-increment:a;padding:12px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:3em 13em 1fr} .acts span{color:var(--dim)}
-.acts li::before{content:counter(a,upper-roman);font:700 1rem/1.8 "Plex Mono",monospace;color:var(--amber)}
-.shots,.looks{display:grid;grid-template-columns:repeat(3,1fr);gap:16px} .looks{grid-template-columns:1fr 1fr;margin-top:26px}
+.acts li::before{content:counter(a,upper-roman);font:800 1.7rem/1.1 "Big Shoulders Stencil",Impact,sans-serif;color:var(--amber)}
+.shots,.looks{display:grid;grid-template-columns:repeat(3,1fr);gap:28px 18px} .looks{gap:16px;grid-template-columns:1fr 1fr;margin-top:26px}
 .shots figure,.looks figure{position:relative} .shots img,.looks img{width:100%}
-.shots figcaption,.looks figcaption{position:absolute;left:0;bottom:0;padding:5px 12px;background:rgba(7,9,12,.8);font-size:.92rem}
-.deeds{list-style:none;margin:0;padding:0;columns:2;column-gap:48px}
-.deeds li{break-inside:avoid;padding:0 0 18px} .deeds b{color:var(--green);font:700 1.05rem "Plex Mono",monospace}
+.shots figcaption{padding-top:10px;color:var(--dim);line-height:1.45} .shots figcaption b{display:block;color:var(--fg)}
+.looks figcaption{position:absolute;left:0;bottom:0;padding:5px 12px;background:rgba(7,9,12,.8);font-size:.92rem}
 main>.full{position:relative;max-width:none;padding:0;overflow:hidden}
 .full img{width:100%;max-height:92vh;object-fit:cover;object-position:50% 60%}
 .full::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(7,9,12,.88),transparent 42%)}
@@ -50,7 +52,7 @@ main>.full{position:relative;max-width:none;padding:0;overflow:hidden}
 .roster{display:grid;grid-template-columns:repeat(4,1fr);gap:22px 14px;margin-top:22px} .roster img{width:100%}
 .roster figcaption{color:var(--dim);font-size:.95rem;margin-top:8px} .roster b{display:block;color:var(--fg)}
 .tracks{list-style:none;margin:0;padding:0}
-.tracks button{width:100%;text-align:left;font:700 1rem "Plex Mono",monospace;padding:12px 16px;margin-bottom:8px;background:var(--panel);border:1px solid var(--line);color:var(--fg);cursor:pointer}
+.tracks button{width:100%;text-align:left;font:700 1rem "Plex Sans",system-ui,sans-serif;padding:12px 16px;margin-bottom:8px;background:var(--panel);border:1px solid var(--line);color:var(--fg);cursor:pointer}
 .tracks button::before{content:"\25B6\FE0E";color:var(--amber);display:inline-block;width:1.8em} .tracks button.on::before{content:"\25A0"} .tracks button:hover,.tracks button.on{border-color:var(--amber)}
 .ways{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr);gap:20px} .ways>div{background:var(--panel);padding:24px} .ways .av img{margin-bottom:14px}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px 14px;background:#040506;overflow-x:auto;line-height:1.5;font-size:.86rem}
@@ -63,9 +65,8 @@ footer{border-top:1px solid var(--line);padding:44px 24px 56px;text-align:center
  .hero{height:auto;min-height:0;padding:84px 24px 74vw;background:linear-gradient(#0b1024,#141a33)}
  #film{width:150vw;left:-25vw;transform:none} .hero::after{background:linear-gradient(0deg,var(--bg),transparent 12vw)}
  .pitch{position:relative;left:0;top:0;transform:none;width:auto} .bar{padding:16px 24px} .av img{width:150px} .bar span a:not(:last-child){display:none}
- main>section{margin-bottom:70px} .lead{padding-top:36px!important}
- main>.row,main>.row.flip,main>.row.team{grid-template-columns:1fr;gap:20px} .row.flip img{order:0}
- .shots,.ways{grid-template-columns:minmax(0,1fr)} .roster{grid-template-columns:1fr 1fr} .looks{gap:8px} .deeds{columns:1}
+ main>section{margin-bottom:70px}  main>.row,main>.row.flip,main>.row.team{grid-template-columns:1fr;gap:20px} .row.flip img{order:0}
+ .shots,.ways{grid-template-columns:minmax(0,1fr)} .roster{grid-template-columns:1fr 1fr} .looks{gap:8px}
  .acts li{grid-template-columns:2.6em 1fr} .acts span{grid-column:2}
  .full img{height:75vw} .full::after{display:none} .full div{position:static;padding-top:20px;font-size:1.05rem}
 }
