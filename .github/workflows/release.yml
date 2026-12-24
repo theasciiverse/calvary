@@ -25,9 +25,12 @@ on:
         description: "existing tag to build and release"
         required: true
       macos:
-        description: "build for macOS too (needs GitHub's Mac runners)"
+        description: "build only for macOS and add it to the tag's release"
         type: boolean
         default: false
+      mac_runner:
+        description: "which Mac: macos-15 (ARM), macos-15-intel, ..."
+        default: macos-15-intel
 
 env:
   ID: calvary
@@ -39,6 +42,7 @@ permissions:
 
 jobs:
   linux:
+    if: ${{ !inputs.macos }}
     strategy:
       fail-fast: false
       matrix:
@@ -81,13 +85,14 @@ jobs:
   # Only when asked for: GitHub's Mac runners were out for days in December
   # 2026, and a release does not wait for them. To add the Mac archives to a
   # release: gh workflow run release.yml -f tag=vX.Y.Z -f macos=true
+  # (the other archives stay as they are). Either kind of Mac builds both.
   macos:
     if: ${{ inputs.macos }}
     strategy:
       fail-fast: false
       matrix:
         target: [x86_64-apple-darwin, aarch64-apple-darwin]
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac_runner }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -101,6 +106,8 @@ jobs:
           rustup target add ${{ matrix.target }}
           cargo build --release --locked --target ${{ matrix.target }}
           strip target/${{ matrix.target }}/release/$BIN
+          codesign --force --sign - target/${{ matrix.target }}/release/$BIN
+          codesign --verify --verbose target/${{ matrix.target }}/release/$BIN
           file target/${{ matrix.target }}/release/$BIN
 
       - name: Package
@@ -115,6 +122,7 @@ jobs:
           path: dist/*
 
   windows:
+    if: ${{ !inputs.macos }}
     strategy:
       fail-fast: false
       matrix:
@@ -146,7 +154,7 @@ jobs:
 
   release:
     needs: [linux, macos, windows]
-    if: ${{ !cancelled() && !failure() }}
+    if: ${{ !cancelled() && (inputs.macos && needs.macos.result == 'success' || !inputs.macos && needs.linux.result == 'success' && needs.windows.result == 'success') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -156,7 +164,16 @@ jobs:
 
       - name: Checksums
         working-directory: dist
-        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS: ${{ inputs.macos }}
+        run: |
+          sha256sum * > ../sums
+          if [ "$MACOS" = true ]; then
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -O ../old
+            grep -v apple-darwin ../old >> ../sums
+          fi
+          sort -k2 ../sums > SHA256SUMS && cat SHA256SUMS
 
       - name: Release
         env:
