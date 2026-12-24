@@ -1,0 +1,89 @@
+# The trailer's scenes: see docs/make_trailer.py. As in shots.txt, but played:
+# `drive` is SEC:THROTTLE:TURN, `skip` seconds pass before the first frame.
+
+shot basrah map=al-basrah at=61.5,72 face=-90 drive=0:0.8:0,3:0.8:-0.25,4.2:0.9:0.2 skip=0.5 len=9 hp=120 mode=mosaic rocket=3
+peon_tank 1 3 -3 0 go 30 -3
+rocket_tank 1 1 3.5 0 go 30 4
+helicopter 1 -2 -5 0 go 40 -5
+peon_tank 2 16 -2 180 go 2 -2
+peon_tank 2 19 2 180 go 2 3
+rocket_tank 2 22 0 180 go 4 0
+
+shot giza map=giza at=84,47 face=180 drive=0:0.9:0,4:0.9:0.2,6:0.8:-0.2 skip=0.5 len=9 hp=140 mode=mosaic rocket=3.5
+peon_tank 1 3.5 -3 0 go 30 -3
+cobra_tank 1 4.5 3 0 go 30 3
+helicopter 1 0 -5 0 go 40 -6
+peon_tank 2 14 -2 170 go 2 -2
+rocket_tank 2 17 2 185 go 4 2
+peon_tank 6 16 6 190 go 3 5
+peon_tank 6 20 -4 190 go 3 -4
+
+shot army map=piraeus at=34,93 face=0 view=above drive=0:0.8:0 skip=1 len=8 hp=90 mode=mosaic
+peon_tank 1 2 -4 0 go 30 -4
+peon_tank 1 -1 -4 0 go 30 -4
+peon_tank 1 -4 -4 0 go 30 -4
+rocket_tank 1 1 4 0 go 30 4
+rocket_tank 1 -2 4 0 go 30 4
+cobra_tank 1 -5 4 0 go 30 4
+helicopter 1 -3 -8 0 go 40 -8
+helicopter 1 -3 8 0 go 40 8
+peon_tank 2 10 -4 180 go 0 -4
+peon_tank 2 12 -4 180 go 0 -4
+peon_tank 2 11 0 180 go 0 0
+rocket_tank 2 12 4 180 go 2 4
+rocket_tank 2 10 4 180 go 2 4
+
+shot barrel map=munich at=54,33 face=180 view=first drive=0:0.7:0 skip=0.6 len=8 hp=130 mode=mosaic rocket=2.5
+peon_tank 6 9 -2 180 go 2 -2
+rocket_tank 6 12 2.4 180 go 3 2
+peon_tank 1 4 4 0 go 20 5
+
+shot loire map=loire at=61,47 face=-90 drive=0:0.9:0,3:0.7:0.3,4.5:0.7:-0.3 skip=0.5 len=9 hp=200 mode=mosaic rocket=2
+tank_buster 1 3 -2.6 0 go 14 -3
+cobra_tank 1 3.6 2.8 0 go 14 3
+bomber 1 -6 1 0 go 30 1
+helicopter 1 1 4.5 0 go 30 5
+peon_tank 6 9 -2 180 go 2 -2
+
+shot vesuvius map=naples at=90,55 face=-145 drive=0:0.8:0 skip=0.5 len=8 hp=130 mode=mosaic
+peon_tank 1 3 2.6 0 go 20 2.6
+electric_car 1 1.8 -2.8 0 go 20 -3
+peon_tank 2 10 2 180 go 2 2
+rocket_tank 2 13 -1 180 go 4 -1
+
+shot gotthard map=gotthard at=57.5,74 face=-90 drive=0:0.7:0 skip=0.5 len=9 hp=140 mode=mosaic
+car 1 3 1 0 go 30 1
+car 1 5 0.8 0 go 30 1
+car 1 7 0.6 0 go 30 1
+peon_tank 1 4 -2.6 0 go 30 -3
+peon_tank 2 13 -2.4 180 go 2 -2
+cobra_tank 2 16 2 185 go 3 3
+
+shot jerusalem map=walls at=46,53 face=0 drive=0:0.9:0,4:0.8:0.2 skip=0.5 len=8 hp=140 mode=mosaic
+peon_tank 1 3 -2.6 0 go 30 -3
+cobra_tank 1 4 3 0 go 30 3
+helicopter 1 -1 -5 0 go 40 -6
+peon_tank 2 13 -4 180 go 2 -4
+rocket_tank 5 15 3 180 go 3 3
+peon_tank 5 12 6 200 go 3 5
+peon_tank 6 18 0 180 go 3 0
+
+shot rise map=nephilim at=60.5,73.5 face=-90 drive=0:0.9:0,3:0:0,8:-0.4:0 skip=0 len=12 hp=1500 mode=mosaic firing=5,99
+peon_tank 1 3.2 -3.4 0 go 7 -4
+rocket_tank 1 2.6 3.6 0 go 7 4
+helicopter 1 1 -6 0 go 9 -6
+
+shot giants map=nephilim at=60.5,63 face=-90 drive=0:0:0,1.5:-0.25:0.1 skip=0.2 len=9 hp=900 mode=mosaic rocket=1.2
+nephilim 6 7 -3 160 0.7
+nephilim 6 10 3.5 190 0.8
+nephilim 6 16 -7 170 0.4
+nephilim 6 18 6 170 0.4
+rocket_tank 1 1.6 3.4 0
+cobra_tank 1 1.6 -3.4 0
+helicopter 1 0 5 0 go 4 6
+
+shot skull map=skull at=55,33.5 face=-90 drive=0:0.3:0,3:0:0 skip=0.3 len=8 hp=900 mode=mosaic rocket=2
+nephilim 6 7 -4 165 0.7
+nephilim 6 9 4 195 0.4
+peon_tank 1 2.4 2.8 0 go 14 3
+cobra_tank 1 2 -3 0 go 14 -3

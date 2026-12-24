@@ -33,18 +33,14 @@ if (!still) document.getElementById("film").play().catch(() => {});
   };
 }
 
-// The trailer: a terminal recording, kept packed (2.7 MB instead of 16) and
-// unpacked here. If anything fails, the picture stays.
-(async () => {
-  const box = document.getElementById("trailer");
-  const res = await fetch("trailer.cast.gz");
-  if (!res.ok) return;
-  const text = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text();
-  await document.fonts.load('16px "Iosevka Term AV"');
-  box.textContent = "";
-  box.classList.add("on");
-  AsciinemaPlayer.create({ data: text }, box, {
-    autoPlay: !still, loop: true, poster: "npt:35", fit: "width", controls: "auto", theme: "calvary",
-    terminalFontFamily: '"Iosevka Term AV", monospace', terminalLineHeight: 1.2,
-  });
-})().catch(e => console.error("trailer:", e));
+// The trailer: the big button, and the link at the top, start it with sound.
+// It and the music take turns.
+{
+  const reel = document.getElementById("reel"), roll = document.getElementById("roll");
+  const play = () => reel.play().catch(() => {});
+  roll.onclick = play;
+  document.querySelectorAll('.pitch a[href="#trailer"]').forEach(a => a.addEventListener("click", play));
+  reel.onplay = () => { roll.hidden = true; document.querySelector("[data-track].on")?.click(); };
+  reel.onended = () => { roll.hidden = false; };
+  document.querySelectorAll("[data-track]").forEach(b => b.addEventListener("click", () => reel.pause()));
+}

@@ -12,7 +12,6 @@
 <meta property="og:image" content="https://theasciiverse.github.io/calvary/img/card.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="img/icon.png">
-<link rel="stylesheet" href="player/asciinema-player.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -43,8 +42,8 @@
   <p class="by">Golgotha, Act 1, Scene 1. Crack dot Com, 1997</p>
 </section>
 
-<section>
-  <div id="trailer" class="screen"><img src="img/hero.webp" width="1920" height="1024" alt="A giant bursts out of a frozen lake in front of the supertank"></div>
+<section id="trailer">
+  <div class="screen"><video id="reel" src="trailer.mp4" poster="img/trailer.webp" width="1600" height="896" preload="none" playsinline controls></video><button id="roll" aria-label="Play the trailer"></button></div>
 </section>
 
 <section class="row flip team" id="golgotha">
@@ -128,7 +127,8 @@
 
 <section class="wide">
   <h2>Four ways to watch the world end</h2>
-  <p>Big, chunky and gloriously retro, or sharp enough to count the ribs on a giant. Hit F7 in the middle of a firefight and take your pick.</p>
+  <p><b>In glorious and unapologetic terminal space.</b> Go big and chunky, or sharp enough to count the ribs on a giant.
+  Hit F7 in the middle of a firefight and take your pick.</p>
   <div class="looks">
     <figure><img src="img/look-half.webp" width="880" height="544" loading="lazy" alt="The pyramids in big chunky blocks"><figcaption><b>Blocks</b></figcaption></figure>
     <figure><img src="img/look-sextant.webp" width="880" height="544" loading="lazy" alt="The same battle, finer"><figcaption><b>Sextants</b></figcaption></figure>
@@ -196,7 +196,6 @@ av play calvary</code></pre>
   With thanks to Patrick Grawehr's <a href="https://github.com/pgrawehr/golgotha">Golgotha Forever</a>.</p>
 </footer>
 
-<script src="player/asciinema-player.min.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

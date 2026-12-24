@@ -973,15 +973,28 @@ mod tests {
             (g.tank.x, g.tank.y, g.tank.heading, g.chase_heading) = (at[0], at[1], face + nums(get("hull", "0"))[0].to_radians(), face);
             g.tank.turret = nums(get("aim", "0"))[0].to_radians();
             g.lock = false;
-            g.view = if get("view", "follow") == "first" { GameView::First } else { GameView::Chase };
+            g.view = match get("view", "follow").as_str() {
+                "first" => GameView::First,
+                "above" => GameView::Tactical,
+                _ => GameView::Chase,
+            };
+            if g.view == GameView::Tactical {
+                g.zoom_by(1);
+            }
             let (hx, hy) = (face.cos(), face.sin());
             for l in lines.map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|l| l.len() >= 5) {
                 let team = Team::from_player(l[1].parse().unwrap());
                 let n = |i: usize| l[i].parse::<f32>().unwrap();
                 let class = if matches!(l[0], "turret" | "tower_missile" | "tower_electric" | "supergun") { Class::Tower } else { Class::Vehicle };
-                let mut e = crate::world::Entity::shown(l[0], class, team, 3000.0);
+                // `hp=N`: how much the enemy's take; ours are hard to kill
+                let hp = if team == Team::Player { 3000.0 } else { nums(get("hp", "3000"))[0] };
+                let mut e = crate::world::Entity::shown(l[0], class, team, hp);
                 (e.x, e.y) = (at[0] + hx * n(2) - hy * n(3), at[1] + hy * n(2) + hx * n(3));
                 (e.heading, e.order) = (face + n(4).to_radians(), crate::world::Order::Hold);
+                // `go AHEAD RIGHT`: on its way to there
+                if l.len() == 8 && l[5] == "go" {
+                    e.order = crate::world::Order::Move(at[0] + hx * n(6) - hy * n(7), at[1] + hy * n(6) + hx * n(7));
+                }
                 if l[0] == "nephilim" {
                     e.pose = crate::world::Pose { stride: l.get(5).map_or(0.0, |s| s.parse().unwrap()), stamp: l.get(6).map_or(0.0, |s| s.parse().unwrap()), ..crate::world::Pose::UP };
                 }
@@ -995,6 +1008,19 @@ mod tests {
                 [from, to, fps] => (0..((to - from) * fps) as i32).map(|i| from + i as f32 / fps).collect(),
                 _ => nums(get("secs", "0")),
             };
+            // `drive=SEC:THROTTLE:TURN,...`: played for real and written as a
+            // video, NAME.mp4, with its sounds in NAME.sounds (the trailer)
+            let drive: Vec<[f32; 3]> = get("drive", "").split(',').filter(|d| !d.is_empty()).map(|d| std::array::from_fn(|i| d.split(':').nth(i).unwrap().parse().unwrap())).collect();
+            if !drive.is_empty() {
+                g.lock = true;
+                let (skip, fire) = (nums(get("skip", "0"))[0], nums(get("firing", "0,99")));
+                film(&mut g, &out.join(name), (nums(get("cols", "200"))[0] as u16, nums(get("rows", "56"))[0] as u16), skip, nums(get("len", "6"))[0], |t| {
+                    let d = drive.iter().rev().find(|d| d[0] <= t).unwrap();
+                    let on = t >= fire[0] && t < fire[1];
+                    crate::tank::Controls { throttle: Some(d[1]), turn: d[2], fire_main: on, fire_chain: on, fire_missile: get("rocket", "99").parse::<f32>().is_ok_and(|r| (r..r + 0.1).contains(&t)), ..Default::default() }
+                });
+                continue;
+            }
             let mut tick = 0;
             for (k, s) in secs.iter().enumerate() {
                 while tick < (s * 30.0) as i32 {
@@ -1021,6 +1047,46 @@ mod tests {
         crate::picture::set(crate::picture::Picture::Half);
     }
 
+    /// `len` seconds of play after `skip`, as OUT.mp4 (by ffmpeg) and the
+    /// sounds the supertank would hear, a line each: second, volume, file.
+    fn film(g: &mut Game, out: &std::path::Path, size: (u16, u16), skip: f32, len: f32, controls: impl Fn(f32) -> crate::tank::Controls) {
+        use std::io::Write;
+        let area = Rect::new(0, 0, size.0, size.1);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(size.0, size.1)).unwrap();
+        let mut ffmpeg = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "image2pipe", "-c:v", "ppm", "-framerate", "30", "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p"])
+            .arg(out.with_extension("mp4"))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (mut sounds, from) = (String::new(), (skip * 30.0) as i32);
+        g.show_aim = false;
+        for tick in 0..from + (len * 30.0) as i32 {
+            // the star of the film does not die
+            if let Some(i) = g.world.player_tank {
+                (g.world.entities[i].hp, g.world.entities[i].max_hp) = (1e6, 1e6);
+            }
+            g.tank.main_ammo = g.tank.main_ammo.max(10);
+            g.update(&controls(tick as f32 / 30.0));
+            g.world.messages.clear();
+            crate::render::follow_camera(g, area);
+            for s in std::mem::take(&mut g.world.sounds) {
+                let far = s.at.map_or(0.0, |(x, y)| (x - g.tank.x).hypot(y - g.tank.y));
+                let volume = s.volume * (1.0 - far / 28.0).max(0.0);
+                if tick >= from && volume > 0.02 {
+                    sounds += &format!("{:.3} {volume:.3} {}\n", (tick - from) as f32 / 30.0, s.name);
+                }
+            }
+            if tick >= from {
+                term.draw(|f| crate::render::draw_view(f, area, g)).unwrap();
+                ffmpeg.stdin.as_mut().unwrap().write_all(&pixels(term.backend().buffer(), area, crate::picture::current())).unwrap();
+            }
+        }
+        drop(ffmpeg.stdin.take());
+        assert!(ffmpeg.wait().unwrap().success());
+        std::fs::write(out.with_extension("sounds"), sounds).unwrap();
+    }
+
     /// A drawn view as a ppm picture, 8x16 pixels a cell.
     fn pixels(buf: &Buffer, area: Rect, p: crate::picture::Picture) -> Vec<u8> {
         use ratatui::symbols::pixel::{OCTANTS, QUADRANTS, SEXTANTS};
@@ -1034,6 +1100,11 @@ mod tests {
                 let bit = (y % 16) * ny / 16 * nx + (x % 8) * nx / 8;
                 let of = |t: &[char]| t.iter().position(|&c| c == ch).unwrap_or(0) >> bit & 1 == 1;
                 let ink = match p {
+                    // the dots of the view from above
+                    _ if ('\u{2800}'..='\u{28FF}').contains(&ch) => {
+                        let dot = [[0, 3], [1, 4], [2, 5], [6, 7]][y % 16 / 4][x % 8 / 4];
+                        (ch as u32 >> dot) & 1 == 1 && (1..3).contains(&(y % 4)) && (1..3).contains(&(x % 4))
+                    }
                     crate::picture::Picture::Half => ch == '▀' && bit == 0,
                     crate::picture::Picture::Quadrant => of(&QUADRANTS),
                     crate::picture::Picture::Sextant => of(&SEXTANTS),

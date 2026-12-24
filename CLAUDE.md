@@ -1249,8 +1249,12 @@ drawn by the game's own renderer: `docs/shots.txt` lists the scenes, the
 ignored test `photo` in `src/chase.rs` takes them (`CHASE_OUT=folder
 [ONLY=name] cargo test --release photo -- --ignored`), ffmpeg (15 fps) and
 cwebp pack them. Unit pictures come from the ignored test `roster`.
-`trailer.cast.gz` is `gzip -9` of `asciiverse/calvary.cast`: remake it when
-the preview is re-recorded. `music/` holds four of the tracks at 112k.
+The trailer is its own film, not the 100x30 catalog preview (David asked for
+it sharper): `docs/trailer.txt` stages the scenes, the same test plays them
+for real at 200x56 in Mosaic (`drive=`, frames piped to ffmpeg, sounds
+listed with their times), and `docs/make_trailer.py DIR` cuts them with
+captions, the Nephilim Battle and the game's own sounds into `trailer.mp4`.
+`music/` holds four of the tracks at 112k.
 
 ## Status
 
