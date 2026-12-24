@@ -914,7 +914,6 @@ mod tests {
     #[test]
     #[ignore]
     fn chase_pictures() {
-        use ratatui::symbols::pixel::{OCTANTS, QUADRANTS, SEXTANTS};
         let out = std::path::PathBuf::from(std::env::var("CHASE_OUT").expect("CHASE_OUT=folder"));
         for (view, vname) in [(GameView::Chase, "follow"), (GameView::First, "first")] {
             for p in crate::picture::ALL {
@@ -943,30 +942,109 @@ mod tests {
                 let area = Rect::new(0, 0, w, h);
                 let mut buf = Buffer::empty(area);
                 draw(&mut buf, area, &g);
-                let mut ppm = format!("P6 {} {} 255\n", w as usize * 8, h as usize * 16).into_bytes();
-                let (nx, ny) = p.grid();
-                for y in 0..h as usize * 16 {
-                    for x in 0..w as usize * 8 {
-                        let cell = &buf[((x / 8) as u16, (y / 16) as u16)];
-                        let ch = cell.symbol().chars().next().unwrap();
-                        let bit = (y % 16) * ny / 16 * nx + (x % 8) * nx / 8;
-                        let of = |t: &[char]| t.iter().position(|&c| c == ch).unwrap_or(0) >> bit & 1 == 1;
-                        let ink = match p {
-                            crate::picture::Picture::Half => ch == '▀' && bit == 0,
-                            crate::picture::Picture::Quadrant => of(&QUADRANTS),
-                            crate::picture::Picture::Sextant => of(&SEXTANTS),
-                            crate::picture::Picture::Octant => of(&OCTANTS),
-                            crate::picture::Picture::Mosaic => crate::mosaic::covers(ch, (x % 8) as f64 / 8.0 + 0.0625, (y % 16) as f64 / 16.0 + 0.03125),
-                        };
-                        let c = if ink { cell.fg } else { cell.bg };
-                        let Color::Rgb(r, gr, b) = c else { panic!("{c:?}") };
-                        ppm.extend([r, gr, b]);
-                    }
-                }
-                std::fs::write(out.join(format!("{vname}-{}.ppm", p.name())), ppm).unwrap();
+                std::fs::write(out.join(format!("{vname}-{}.ppm", p.name())), pixels(&buf, area, p)).unwrap();
             }
         }
         crate::picture::set(crate::picture::Picture::Half);
+    }
+
+    /// `cargo test --release photo -- --ignored`: scenes for the project page
+    /// (docs/shots.txt), staged on the game's maps and played for some
+    /// seconds, as the follow or first person view shows them. SHOTS names
+    /// the list, CHASE_OUT the folder; ONLY=name takes just one.
+    #[test]
+    #[ignore]
+    fn photo() {
+        let out = std::path::PathBuf::from(std::env::var("CHASE_OUT").expect("CHASE_OUT=folder"));
+        let list = std::fs::read_to_string(std::env::var("SHOTS").unwrap_or("docs/shots.txt".into())).unwrap();
+        let only = std::env::var("ONLY").ok();
+        for block in list.split("\nshot ").skip(1) {
+            let mut lines = block.lines();
+            let head: Vec<&str> = lines.next().unwrap().split_whitespace().collect();
+            let name = head[0];
+            if only.as_deref().is_some_and(|o| o != name) {
+                continue;
+            }
+            let get = |k: &str, or: &'static str| head.iter().find_map(|w| w.strip_prefix(k)?.strip_prefix('=')).map_or(or.to_string(), str::to_string);
+            let nums = |s: String| s.split(',').map(|n| n.parse::<f32>().unwrap()).collect::<Vec<_>>();
+            let (level, title, _) = crate::cmap::parse(&std::fs::read_to_string(format!("maps/{}.cmap", get("map", ""))).unwrap()).unwrap();
+            let mut g = Game::from_level(&title, &level);
+            let (at, face) = (nums(get("at", "0,0")), nums(get("face", "0"))[0].to_radians());
+            (g.tank.x, g.tank.y, g.tank.heading, g.chase_heading) = (at[0], at[1], face + nums(get("hull", "0"))[0].to_radians(), face);
+            g.tank.turret = nums(get("aim", "0"))[0].to_radians();
+            g.lock = false;
+            g.view = if get("view", "follow") == "first" { GameView::First } else { GameView::Chase };
+            let (hx, hy) = (face.cos(), face.sin());
+            for l in lines.map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|l| l.len() >= 5) {
+                let team = Team::from_player(l[1].parse().unwrap());
+                let n = |i: usize| l[i].parse::<f32>().unwrap();
+                let class = if matches!(l[0], "turret" | "tower_missile" | "tower_electric" | "supergun") { Class::Tower } else { Class::Vehicle };
+                let mut e = crate::world::Entity::shown(l[0], class, team, 3000.0);
+                (e.x, e.y) = (at[0] + hx * n(2) - hy * n(3), at[1] + hy * n(2) + hx * n(3));
+                (e.heading, e.order) = (face + n(4).to_radians(), crate::world::Order::Hold);
+                if l[0] == "nephilim" {
+                    e.pose = crate::world::Pose { stride: l.get(5).map_or(0.0, |s| s.parse().unwrap()), stamp: l.get(6).map_or(0.0, |s| s.parse().unwrap()), ..crate::world::Pose::UP };
+                }
+                g.world.entities.push(e);
+            }
+            let pic = *crate::picture::ALL.iter().find(|p| p.name() == get("mode", "octant")).unwrap();
+            crate::picture::set(pic);
+            let held = g.tank.clone();
+            // `film=FROM,TO,FPS` takes every frame of a stretch
+            let secs = match nums(get("film", "0"))[..] {
+                [from, to, fps] => (0..((to - from) * fps) as i32).map(|i| from + i as f32 / fps).collect(),
+                _ => nums(get("secs", "0")),
+            };
+            let mut tick = 0;
+            for (k, s) in secs.iter().enumerate() {
+                while tick < (s * 30.0) as i32 {
+                    tick += 1;
+                    let fire = get("fire", "0") == "1";
+                    g.update(&crate::tank::Controls { fire_main: fire, fire_chain: fire, ..Default::default() });
+                    // `whole=1`: nothing is worn down, so no health bars
+                    if get("whole", "0") == "1" {
+                        g.world.entities.iter_mut().filter(|e| e.alive).for_each(|e| e.hp = e.max_hp);
+                    }
+                    (g.tank.x, g.tank.y, g.tank.heading, g.tank.turret, g.chase_heading) = (held.x, held.y, held.heading, held.turret, face);
+                    g.tank.main_ammo = held.main_ammo;
+                    if let Some(i) = g.world.player_tank {
+                        g.world.entities[i].hp = g.world.entities[i].max_hp;
+                    }
+                }
+                let area = Rect::new(0, 0, nums(get("cols", "200"))[0] as u16, nums(get("rows", "56"))[0] as u16);
+                g.show_aim = false;
+                let mut buf = Buffer::empty(area);
+                draw(&mut buf, area, &g);
+                std::fs::write(out.join(format!("{name}-{k:03}.ppm")), pixels(&buf, area, pic)).unwrap();
+            }
+        }
+        crate::picture::set(crate::picture::Picture::Half);
+    }
+
+    /// A drawn view as a ppm picture, 8x16 pixels a cell.
+    fn pixels(buf: &Buffer, area: Rect, p: crate::picture::Picture) -> Vec<u8> {
+        use ratatui::symbols::pixel::{OCTANTS, QUADRANTS, SEXTANTS};
+        let (w, h) = (area.width as usize, area.height as usize);
+        let (nx, ny) = p.grid();
+        let mut ppm = format!("P6 {} {} 255\n", w * 8, h * 16).into_bytes();
+        for y in 0..h * 16 {
+            for x in 0..w * 8 {
+                let cell = &buf[((x / 8) as u16, (y / 16) as u16)];
+                let ch = cell.symbol().chars().next().unwrap();
+                let bit = (y % 16) * ny / 16 * nx + (x % 8) * nx / 8;
+                let of = |t: &[char]| t.iter().position(|&c| c == ch).unwrap_or(0) >> bit & 1 == 1;
+                let ink = match p {
+                    crate::picture::Picture::Half => ch == '▀' && bit == 0,
+                    crate::picture::Picture::Quadrant => of(&QUADRANTS),
+                    crate::picture::Picture::Sextant => of(&SEXTANTS),
+                    crate::picture::Picture::Octant => of(&OCTANTS),
+                    crate::picture::Picture::Mosaic => crate::mosaic::covers(ch, (x % 8) as f64 / 8.0 + 0.0625, (y % 16) as f64 / 16.0 + 0.03125),
+                };
+                let Color::Rgb(r, gr, b) = (if ink { cell.fg } else { cell.bg }) else { panic!() };
+                ppm.extend([r, gr, b]);
+            }
+        }
+        ppm
     }
 
     /// `cargo test --release model_sheet -- --ignored`: everything with a

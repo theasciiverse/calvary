@@ -1,19 +1,19 @@
 # Calvary
 
-In 1998 Crack dot Com, the makers of Abuse, ran out of money with their
-tank epic Golgotha half built, and gave it to the public domain. This is
-that game, finished, in a terminal: an action-RTS with 3D views and a
-campaign of forty missions, all of it drawn in text.
+Drive the supertank. Send the army. Find out what lies buried under
+Golgotha. Calvary is a tank action and real-time strategy game with real 3D
+views and forty missions, all of it drawn in text: Golgotha, the tank epic
+of 1998 by the makers of Abuse, finished, in your terminal.
 
 **[The Calvary page](https://theasciiverse.github.io/calvary/)** has the
-trailer, the story and how it works.
+trailer and the story.
 
 ![The supertank on a frozen lake as a giant climbs out of the ice](docs/img/nephilim.png)
 
 | | |
 |---|---|
 | ![Behind the supertank on the Gotthard Pass](docs/img/follow.png) | ![First person, a turret ahead](docs/img/first.png) |
-| ![Before the pyramids at Giza](docs/img/giza.png) | ![The battlefield from above](docs/img/above.png) |
+| ![Before the pyramids at Giza](docs/img/giza.webp) | ![The battlefield from above](docs/img/above.png) |
 
 You drive a supertank yourself while your garage sends tanks, rocket tanks,
 electric cars and engineers down the roads to the enemy, and you choose
@@ -65,12 +65,9 @@ Braille block. Any of these will do:
   Order's own supertank on a fjord, hold a frozen lake while the giants
   under it wake, land at Jaffa against all three armies, hold Jerusalem
   without firing on its holy places, dig down to the keyhole under
-  Golgotha and close it. As in the original, the strategy map shows only
-  where your side has been. Progress is saved.
-- **Battles:** from the title menu, a full battle on the Greek coast (the
-  original's own level), a skirmish in the Swiss valley, and the walled
-  town in Egypt to drive around in (in the campaign they are Piraeus,
-  Zurich and Cairo).
+  Golgotha and close it. Progress is saved.
+- **Battles:** from the title menu, a full battle on the Greek coast, a
+  skirmish in a Swiss valley, and a walled town in Egypt.
 - **Four views:** top-down tactical (the default), the strategy map with
   the road network (Tab), and on M a follow view behind the supertank and
   first person from its turret.
@@ -113,9 +110,9 @@ many go into one character. F7 in a battle or in the editor steps through
 them, and so does the title menu's Picture entry; the choice is remembered.
 
 - **Half blocks** (the default): two pixels a character, each its own
-  colour. Works in every terminal.
+  color. Works in every terminal.
 - **Quadrants**: four pixels a character (2x2), twice as sharp across, two
-  colours a character. Old block characters, drawn by any terminal that
+  colors a character. Old block characters, drawn by any terminal that
   draws half blocks.
 - **Sextants**: six (2x3), from Symbols for Legacy Computing, which most
   current terminals draw themselves.
@@ -126,7 +123,7 @@ them, and so does the title menu's Picture entry; the choice is remembered.
   with Symbols for Legacy Computing (Unicode 13), and is the most work to
   draw.
 
-The finer modes keep two colours a character, so where three colours meet
+The finer modes keep two colors a character, so where three colors meet
 the encoder keeps the two that matter most (a barrel wins over the ground
 behind it). If a mode shows boxes or question marks, your terminal does not
 draw those characters: press F7 again.
@@ -142,12 +139,11 @@ the campaign's maps.
 ## Credits
 
 Golgotha was made by Crack dot Com: Dave Taylor, Jonathan Clark, Carly
-Taylor, who created the name and the plot, and the whole team. When the
-company closed in 1998 they released its source, graphics, music
-and levels to the public domain. Calvary uses its levels, balance table,
-textures (for the map colours), music and sound effects, and follows its
-source; Patrick Grawehr's Golgotha Forever (github.com/pgrawehr/golgotha)
-kept that source alive and is the reference it was built from.
+Taylor, who created the name and the plot, Gene Rosenburg, who wrote the
+music, and the whole team, who gave it to the public domain in 1998. Its
+models, levels, balance table, music, sounds and radio voices are all in
+here. Patrick Grawehr's Golgotha Forever (github.com/pgrawehr/golgotha)
+kept the source alive.
 
 The globe is NASA's Blue Marble. The credits font is X11's misc-fixed.
 

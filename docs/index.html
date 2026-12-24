@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Calvary: Golgotha, the lost tank epic of 1998, finished, in a terminal</title>
-<meta name="description" content="Crack dot Com, the makers of Abuse, closed in 1998 with their tank game Golgotha half built and gave it to the public domain. Calvary finishes it: a real-time strategy game with 3D views and forty missions, drawn entirely in text.">
-<meta property="og:title" content="Calvary: Golgotha, the lost tank epic of 1998, finished, in a terminal">
-<meta property="og:description" content="Golgotha, by the makers of Abuse, was given to the public domain half built. Here it is, finished: 3D views, forty missions, all of it text.">
+<title>Calvary: drive the supertank, command the army, in your terminal</title>
+<meta name="description" content="A tank action and real-time strategy game drawn entirely in text. Forty missions from Al Basrah to Jerusalem, in 3D, with something very large asleep under the ice. Golgotha, the tank epic of 1998, finished.">
+<meta property="og:title" content="Calvary: drive the supertank, command the army, in your terminal">
+<meta property="og:description" content="Forty missions from Al Basrah to Jerusalem, in 3D, drawn entirely in text. Something very large is asleep under the ice.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://theasciiverse.github.io/calvary/">
 <meta property="og:image" content="https://theasciiverse.github.io/calvary/img/card.png">
@@ -16,160 +16,180 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="globe" width="150" height="150" aria-hidden="true"></canvas>
-
-<div class="wrap">
 <header class="hero">
-  <h1><span class="sr">Calvary</span><span id="title" aria-hidden="true"></span></h1>
-  <p class="tagline">In 1998 the makers of Abuse ran out of money with Golgotha, their tank epic, half built,
-    and gave it to the public domain.<br><b>This is that game, finished, in a terminal.</b></p>
-  <p class="facts">Five acts, forty missions, four views, two of them 3D. Linux, macOS and Windows.</p>
-  <div class="cta">
-    <a class="btn primary" href="https://github.com/theasciiverse/calvary/releases/latest">Download</a>
-    <a class="btn" href="https://github.com/theasciiverse/calvary">View on GitHub</a>
-    <a class="btn" href="#play">How to play it</a>
+  <video id="film" poster="img/hero.webp" muted loop playsinline preload="auto" aria-hidden="true"><source src="img/hero.mp4" type="video/mp4"></video>
+  <nav class="bar">
+    <a class="av" href="https://asciiverse.sh"><img src="img/asciiverse.png" width="792" height="144" alt="Asciiverse"></a>
+    <span><a href="#trailer">Trailer</a><a href="#campaign">Campaign</a><a href="#play">Play</a><a href="https://github.com/theasciiverse/calvary">GitHub</a></span>
+  </nav>
+  <div class="pitch">
+    <h1><span class="sr">Calvary</span><span id="title" aria-hidden="true"></span></h1>
+    <p class="tagline">Drive the supertank.<br>Send in the army.<br>Pray the ice holds.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/theasciiverse/calvary/releases/latest">Download free</a>
+      <a class="btn" href="#trailer">Watch the trailer</a>
+    </div>
+    <p class="facts">Linux, macOS, Windows. Runs in your terminal.</p>
   </div>
 </header>
 
 <main>
-<section>
-  <div id="trailer" class="screen"><img src="img/nephilim.png" width="1200" height="864" alt="The supertank on a frozen lake as a giant climbs out of the ice"></div>
-  <p class="note">Not a video. This is a recorded terminal session, 100 columns by 30 rows, and your browser is printing the characters.</p>
+<section class="lead">
+  <p>It is 2048, and the world is at war over something buried in the desert. You command a column of tanks,
+  you drive the biggest one yourself, and every tree, shell and pyramid on the way to Jerusalem is made of text.</p>
 </section>
 
 <section>
-  <h2>You drive the tank. The army drives itself.</h2>
-  <p>You are in one supertank, with a cannon, a machine gun and two rockets. Behind you, your garage
-  builds tanks, rocket tanks, bridgers and engineers and sends them down the roads toward the enemy.
-  You choose what gets built and which way each junction points; banks pay for it, if your engineers
-  take them and your money planes get home.</p>
-  <div class="two">
-    <figure><img src="img/above.png" width="1200" height="864" loading="lazy" alt="The battlefield from above, with contour lines"><figcaption><b>From above.</b> The dots are contour lines: high ground stops shells.</figcaption></figure>
-    <figure><img src="img/map.png" width="1200" height="864" loading="lazy" alt="The strategy map, mostly dark, with roads and bases"><figcaption><b>The strategy map.</b> Roads, junctions and banks, as far as your side has seen.</figcaption></figure>
-    <figure><img src="img/follow.png" width="1200" height="864" loading="lazy" alt="Behind the supertank on a snowy mountain pass"><figcaption><b>Behind the tank.</b> The Gotthard Pass, with a turret on the right.</figcaption></figure>
-    <figure><img src="img/first.png" width="1200" height="864" loading="lazy" alt="First person view of a red turret in the snow"><figcaption><b>Down the barrel.</b> The same turret, a moment later.</figcaption></figure>
+  <div id="trailer" class="screen"><img src="img/hero.webp" width="1920" height="1024" alt="A giant bursts out of a frozen lake in front of the supertank"></div>
+</section>
+
+<section class="row">
+  <img src="img/barrel.webp" width="1600" height="896" loading="lazy" alt="Looking down the supertank's gun at an enemy tower on fire">
+  <div>
+    <h2>Take the wheel</h2>
+    <p>A cannon, a machine gun and a pair of rockets, all yours. Ride behind the tank, look straight
+    down the barrel, or pull up and fight from above.</p>
+    <p>Kills earn you a better one. Shells become acid, acid becomes napalm, and the last rocket is a nuke.</p>
   </div>
 </section>
 
-<section>
-  <h2>What happened in 1998</h2>
-  <div class="story">
-    <div>
-      <p>Crack dot Com was a small studio founded by Dave Taylor, who had worked on Doom and Quake,
-      and Jonathan Clark, who wrote Abuse. Golgotha was to be their second game: a tank arcade game
-      and a real-time strategy game in one, in 3D.</p>
-      <p>The money ran out before the game did. On October 22, 1998 they released the source,
-      the models, the textures, the music and the levels to the public domain.</p>
-      <p>There was a working engine, a full table of units and weapons, fourteen pieces of music named
-      for places the war would pass through, and the opening of a story. There was no campaign.</p>
-    </div>
-    <figure><img src="img/team.jpg" width="512" height="346" loading="lazy" alt="The Golgotha team posing on a tank, in a gilt frame"><figcaption>The team on a supertank, a texture from the 1998 release. It opens Calvary's credits.</figcaption></figure>
-  </div>
-  <div class="two">
-    <figure><img src="img/original.jpg" width="640" height="480" loading="lazy" alt="Labeled first person screenshot from Golgotha's manual"><figcaption><b>Golgotha</b>, from its manual.</figcaption></figure>
-    <figure><img class="crop" src="img/first.png" width="1200" height="864" loading="lazy" alt="Calvary's first person view"><figcaption><b>Calvary</b>, in text.</figcaption></figure>
+<section class="row flip">
+  <img src="img/above.webp" width="1200" height="864" loading="lazy" alt="The battlefield from above, with roads and tanks">
+  <div>
+    <h2>Command the war</h2>
+    <p>Your garage never sleeps. Pick what it builds, throw the junctions, and columns of tanks roll down
+    the road you chose while helicopters and bombers cross overhead.</p>
+    <p>Grab the banks to pay for it all, and guard the planes that fly the money home.</p>
   </div>
 </section>
 
-<section>
-  <h2>What is theirs, and what is new</h2>
-  <div class="two cards">
-    <div class="card">
-      <h3>From Golgotha</h3>
-      <ul>
-        <li>The balance table, read from their own Lisp file: every speed, cost, range and weapon</li>
-        <li>The rules, followed from their C++: how towers fire, how banks fill, how upgrades are earned</li>
-        <li>The computer player, with its thirteen formations</li>
-        <li>The models, the music and the sounds, radio voices included</li>
-        <li>Three levels, now the missions at Piraeus, Zurich and Cairo</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h3>New in Calvary</h3>
-      <ul>
-        <li>The program itself, written from scratch in Rust</li>
-        <li>The campaign: thirty-seven more maps, from Al Basrah to the Arctic and back to Jerusalem</li>
-        <li>The rest of the story, and what lies under the ice</li>
-        <li>Convoys, avalanches, breaking sea ice, a waking volcano, races for relics</li>
-        <li>A map editor, inside the game, with test play on one key</li>
-      </ul>
-    </div>
+<section class="wide" id="campaign">
+  <h2>Forty missions to Jerusalem</h2>
+  <p>An American archaeologist is murdered in Iraq, and America goes in. Commander John Fisher leads the column.
+  At her dig sites he finds what she was killed for: bones, human in shape, and far too large.</p>
+  <ol class="acts">
+    <li><b>The Incursion</b><span>Iraq, from the beachhead at Al Basrah to the walls of Nineveh</span></li>
+    <li><b>The Desertion</b><span>Palmyra, Sinai, Suez, Cairo, and what comes up out of the ground at Giza</span></li>
+    <li><b>The European War</b><span>Piraeus to Vienna, racing two armies for the relics</span></li>
+    <li><b>The North</b><span>Berlin, the frozen Baltic, Lapland in the polar night, Svalbard</span></li>
+    <li><b>Golgotha</b><span>Cyprus, Jaffa, Jerusalem, and down</span></li>
+  </ol>
+  <div class="shots">
+    <figure><img src="img/giza.webp" width="1600" height="896" loading="lazy" alt="Tanks fighting before the three pyramids"><figcaption>Giza</figcaption></figure>
+    <figure><img src="img/gotthard.webp" width="1600" height="896" loading="lazy" alt="A convoy in the snow as an avalanche comes down"><figcaption>The Gotthard Pass</figcaption></figure>
+    <figure><img src="img/loire.webp" width="1600" height="896" loading="lazy" alt="Explosions inside a walled chateau"><figcaption>The Loire</figcaption></figure>
+    <figure><img src="img/vesuvius.webp" width="1600" height="896" loading="lazy" alt="Lava running down the volcano past the supertank"><figcaption>Vesuvius</figcaption></figure>
+    <figure><img src="img/baltic.webp" width="1600" height="896" loading="lazy" alt="A truck and the supertank crossing the frozen sea"><figcaption>The frozen Baltic</figcaption></figure>
+    <figure><img src="img/jerusalem.webp" width="1600" height="896" loading="lazy" alt="Three armies inside the walls of Jerusalem"><figcaption>Jerusalem</figcaption></figure>
   </div>
 </section>
 
-<section>
-  <h2>The garage</h2>
-  <p>These are the 1998 models, drawn by the game's own renderer. Each polygon has kept the average color of its texture, or wears its army's.</p>
+<section class="wide">
+  <h2>No two alike</h2>
+  <ul class="deeds">
+    <li><b>Escort</b> six trucks over a mountain pass, under snow that comes down when a shell lands too near.</li>
+    <li><b>Race</b> two armies through Vienna for the Holy Lance.</li>
+    <li><b>Bridge</b> the Suez Canal with the enemy shooting at every deck you lay.</li>
+    <li><b>Hold</b> Herculaneum while Vesuvius wakes up above you.</li>
+    <li><b>Hunt</b> two hidden factories through the polar night.</li>
+    <li><b>Bomb</b> an island you can only reach by air.</li>
+    <li><b>Defend</b> Jerusalem without shelling its holy places.</li>
+    <li><b>Survive</b> seven minutes on a frozen lake as the giants under it wake.</li>
+  </ul>
+</section>
+
+<section class="full">
+  <img src="img/giants.webp" width="1920" height="1024" loading="lazy" alt="Giants walking over the ice toward the supertank">
+  <div><h2>They were here first</h2><p>The Nephilim walk over anything. When they catch you, they stamp.</p></div>
+</section>
+
+<section class="wide">
+  <h2>Meet the column</h2>
   <div class="roster">
     <figure><img src="img/unit-stank.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Supertank</b>yours to drive</figcaption></figure>
     <figure><img src="img/unit-peon_tank.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Peon tank</b>cheap, and always on its way</figcaption></figure>
-    <figure><img src="img/unit-rocket_tank.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Rocket tank</b>homing missiles, for ground and air</figcaption></figure>
-    <figure><img src="img/unit-tank_buster.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Tank buster</b>one rocket, then gone</figcaption></figure>
+    <figure><img src="img/unit-rocket_tank.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Rocket tank</b>homing missiles, ground and air</figcaption></figure>
+    <figure><img src="img/unit-tank_buster.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Tank buster</b>one huge rocket, then gone</figcaption></figure>
     <figure><img src="img/unit-cobra_tank.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Cobra</b>mends itself</figcaption></figure>
-    <figure><img src="img/unit-electric_car.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Electric car</b>fires straight ahead only</figcaption></figure>
-    <figure><img src="img/unit-engineer.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Engineer</b>takes banks and towers</figcaption></figure>
+    <figure><img src="img/unit-trike.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Trike</b>drives into things, on purpose</figcaption></figure>
+    <figure><img src="img/unit-engineer.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Engineer</b>takes banks, towers and guns</figcaption></figure>
     <figure><img src="img/unit-bridger.png" width="360" height="270" loading="lazy" alt=""><figcaption><b>Bridger</b>becomes the bridge</figcaption></figure>
   </div>
-  <figure class="giant"><img src="img/nephilim.png" width="1200" height="864" loading="lazy" alt="A giant rising from a frozen lake in front of the supertank"><figcaption><b>Nephilim.</b> Not in the 1998 models. Nobody builds these.</figcaption></figure>
 </section>
 
-<section>
-  <h2>How it draws</h2>
-  <p>The land is a height map, marched one screen column at a time from the front to the back.
-  Tanks and buildings are flat-colored polygons, tested for depth against it, so hills hide what is behind them.
-  It all runs on the CPU.</p>
-  <p>Then the picture has to become text. A character cell has only two colors, a foreground and a background.
-  For the finer modes the game tries every pair of the colors in the cell, keeps the pair with the least error, and picks
-  the character whose shape puts them in the right places. F7 steps through the modes:</p>
-  <div class="modes">
-    <figure><img src="img/mode-half.png" width="480" height="300" loading="lazy" alt=""><figcaption><b>Half blocks</b>2 pixels a character, in any terminal</figcaption></figure>
-    <figure><img src="img/mode-sextant.png" width="480" height="300" loading="lazy" alt=""><figcaption><b>Sextants</b>6 pixels</figcaption></figure>
-    <figure><img src="img/mode-octant.png" width="480" height="300" loading="lazy" alt=""><figcaption><b>Octants</b>8 pixels, from Unicode 16</figcaption></figure>
-    <figure><img src="img/mode-mosaic.png" width="480" height="300" loading="lazy" alt=""><figcaption><b>Mosaic</b>blocks, sextants and slanted wedges, best fit</figcaption></figure>
+<section class="wide">
+  <h2>Pick your look</h2>
+  <p>Four picture styles, from chunky and retro to razor sharp. Press F7 in the middle of a battle and see which one is yours.</p>
+  <div class="looks">
+    <figure><img src="img/look-half.webp" width="880" height="544" loading="lazy" alt="The pyramids in big chunky blocks"><figcaption><b>Blocks</b></figcaption></figure>
+    <figure><img src="img/look-sextant.webp" width="880" height="544" loading="lazy" alt="The same battle, finer"><figcaption><b>Sextants</b></figcaption></figure>
+    <figure><img src="img/look-octant.webp" width="880" height="544" loading="lazy" alt="The same battle, finer still"><figcaption><b>Octants</b></figcaption></figure>
+    <figure><img src="img/look-mosaic.webp" width="880" height="544" loading="lazy" alt="The same battle with smooth slanted edges"><figcaption><b>Mosaic</b></figcaption></figure>
   </div>
 </section>
 
-<section>
-  <h2>Forty missions</h2>
-  <p>2048. An American archaeologist is murdered, Iraq is blamed, and America goes in. Commander John Fisher
-  leads the column, and at her dig sites he finds what she was killed for: bones, human in shape and far too large.</p>
-  <div class="two">
-    <figure><img src="img/giza.png" width="1200" height="864" loading="lazy" alt="The supertank before the three pyramids"><figcaption><b>Giza.</b> Where a third army comes up out of the ground.</figcaption></figure>
-    <figure><img src="img/jerusalem.png" width="1200" height="864" loading="lazy" alt="The supertank inside the walls of Jerusalem"><figcaption><b>Jerusalem.</b> Every shell that lands on a holy place counts against you.</figcaption></figure>
+<section class="row">
+  <img src="img/keyhole.webp" width="1600" height="896" loading="lazy" alt="Two giants beside a shaft of violet light in a cavern">
+  <div>
+    <h2>Turn it up</h2>
+    <p>Gene Rosenburg's soundtrack, fifteen pieces, follows the war from Al Basrah to Jerusalem, and the radio calls
+    out every bank you take and every supertank you lose.</p>
+    <ul class="tracks">
+      <li><button data-track="opening">Opening theme</button></li>
+      <li><button data-track="cairo">Cairo</button></li>
+      <li><button data-track="nephilim">The Nephilim Battle</button></li>
+      <li><button data-track="jerusalem">Jerusalem</button></li>
+    </ul>
   </div>
-  <ol class="acts">
-    <li><b>The Incursion</b> Iraq, from the beachhead at Al Basrah to Nineveh</li>
-    <li><b>The Desertion</b> Palmyra, Sinai, Suez, Cairo, Giza, Alexandria</li>
-    <li><b>The European War</b> Piraeus to Vienna, racing for the relics</li>
-    <li><b>The North</b> Berlin, the frozen Baltic, Lapland, Svalbard</li>
-    <li><b>Golgotha</b> Cyprus, Jaffa, Jerusalem, and down</li>
-  </ol>
 </section>
 
-<section id="play">
-  <h2>Play it</h2>
-  <p>It needs a truecolor terminal of at least 100 by 30, and more is better. Keyboard, mouse and gamepad all work. F1 shows the controls.</p>
-  <h3>Download</h3>
-  <p>One program with everything inside it, for Linux, macOS and Windows on both x86-64 and ARM, from the
-  <a href="https://github.com/theasciiverse/calvary/releases/latest">releases page</a>. Unpack it and run <code>calvary</code>.</p>
-  <p class="note">If macOS refuses to open the download: <code>xattr -d com.apple.quarantine calvary</code>. On Linux it needs <code>libasound2</code> and <code>libudev1</code>, which a desktop already has.</p>
-  <h3>Build it</h3>
-  <pre><code>git clone https://github.com/theasciiverse/calvary
+<section class="wide">
+  <h2>Build your own war</h2>
+  <p>The map editor is in the game. Raise the hills, run the roads, drop a volcano on somebody, and press F5 to
+  drive straight into it.</p>
+</section>
+
+<section id="play" class="wide play">
+  <h2>Play it now</h2>
+  <div class="ways">
+    <div>
+      <h3>Download</h3>
+      <p>One file with everything in it. Unpack it, open a terminal, run <code>calvary</code>.</p>
+      <a class="btn primary" href="https://github.com/theasciiverse/calvary/releases/latest">Download free</a>
+    </div>
+    <div>
+      <h3>Build it</h3>
+      <pre><code>git clone https://github.com/theasciiverse/calvary
 cd calvary
 cargo run --release</code></pre>
-  <p class="note">On Debian and Ubuntu, first: <code>sudo apt install libasound2-dev libudev-dev pkg-config</code></p>
-  <h3>Through Asciiverse</h3>
-  <p>Calvary is also one of the titles in <a href="https://asciiverse.sh">Asciiverse</a>, a free collection of terminal games. If you have its client:</p>
-  <pre><code>av install calvary
+    </div>
+    <div>
+      <h3>In Asciiverse</h3>
+      <a class="av" href="https://asciiverse.sh"><img src="img/asciiverse.png" width="792" height="144" loading="lazy" alt="Asciiverse"></a>
+      <p>The home of terminal games. Calvary is in there with the rest of them.</p>
+      <pre><code>av install calvary
 av play calvary</code></pre>
+    </div>
+  </div>
+  <p class="note">Any truecolor terminal, 100 by 30 or larger: make it big. Keyboard, mouse and gamepad. F1 shows the controls.<br>
+  On macOS, if the download will not open: <code>xattr -d com.apple.quarantine calvary</code>. To build on Debian or Ubuntu: <code>sudo apt install libasound2-dev libudev-dev pkg-config</code></p>
+</section>
+
+<section class="row flip team">
+  <img src="img/team.jpg" width="512" height="346" loading="lazy" alt="The Golgotha team posing on a tank, in a gilt frame">
+  <div>
+    <h2>This is Golgotha</h2>
+    <p>In the nineties Crack dot Com, the makers of Abuse, dreamed up a tank epic called Golgotha. In 1998 they gave
+    it to the world: its tanks, its music, its maps and the first page of its story.</p>
+    <p>Calvary is that game, finished. For Dave Taylor, Jonathan Clark, Carly Taylor, Gene Rosenburg and everyone on that tank.</p>
+  </div>
 </section>
 </main>
-</div>
 
 <footer>
-  <p>Golgotha was made by Dave Taylor, Jonathan Clark, Carly Taylor and the team at Crack dot Com.
-  Patrick Grawehr's <a href="https://github.com/pgrawehr/golgotha">Golgotha Forever</a> kept its source alive.</p>
-  <p>Calvary is open source under the MIT license. Part of <a href="https://asciiverse.sh">Asciiverse</a>.</p>
+  <a class="av" href="https://asciiverse.sh"><img src="img/asciiverse.png" width="792" height="144" loading="lazy" alt="Asciiverse"></a>
+  <p>An <a href="https://asciiverse.sh">Asciiverse</a> game. Open source, MIT license, on <a href="https://github.com/theasciiverse/calvary">GitHub</a>.
+  With thanks to Patrick Grawehr's <a href="https://github.com/pgrawehr/golgotha">Golgotha Forever</a>.</p>
 </footer>
 
 <script src="player/asciinema-player.min.js"></script>

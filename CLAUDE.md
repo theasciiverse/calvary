@@ -1230,13 +1230,20 @@ this.
 
 ## The project page (`docs/`, 2026-12-24)
 
-https://theasciiverse.github.io/calvary/, GitHub Pages from `main:/docs`,
-after XQuest's (sandbranch/xquest-sdl). It stands on its own, with Asciiverse
-as one way to play among others (David). `trailer.cast.gz` is
-`gzip -9` of `asciiverse/calvary.cast`: remake it when the preview is
-re-recorded. Unit pictures come from the ignored test `roster`, the picture
-modes from `chase_pictures`, the stills from recordings of the game. What it
-says of units was checked against `data/balance.scm`.
+https://theasciiverse.github.io/calvary/, GitHub Pages from `main:/docs`.
+Redone the same day as a game's launch page, at David's word, after looking
+at some twenty others: it is about the game. No comparing with the original
+(or theirs against ours), no explaining how it draws, no hedging; the picture
+modes are four looks to choose from. Golgotha may be named. The Asciiverse
+logo is at the top, in Play and in the footer.
+
+The film behind the title (`img/hero.mp4`) and the pictures are staged and
+drawn by the game's own renderer: `docs/shots.txt` lists the scenes, the
+ignored test `photo` in `src/chase.rs` takes them (`CHASE_OUT=folder
+[ONLY=name] cargo test --release photo -- --ignored`), ffmpeg (15 fps) and
+cwebp pack them. Unit pictures come from the ignored test `roster`.
+`trailer.cast.gz` is `gzip -9` of `asciiverse/calvary.cast`: remake it when
+the preview is re-recorded. `music/` holds four of the tracks at 112k.
 
 ## Status
 
