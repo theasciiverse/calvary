@@ -2,8 +2,8 @@
 
 Drive the supertank. Send the army. Find out what lies buried under
 Golgotha. Calvary is a tank action and real-time strategy game with real 3D
-views and forty missions, all of it drawn in text: Golgotha, the tank epic
-of 1998 by the makers of Abuse, finished, in your terminal.
+views and forty missions, all of it drawn in text: Golgotha, the lost tank
+epic of 1998 by the makers of Abuse, resurrected in your terminal.
 
 **[The Calvary page](https://theasciiverse.github.io/calvary/)** has the
 trailer and the story.

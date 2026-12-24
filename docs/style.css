@@ -20,6 +20,7 @@ img{display:block;max-width:100%;height:auto} figure{margin:0} p{margin:0 0 16px
 #title{display:grid;grid-template-columns:repeat(41,1fr);filter:drop-shadow(0 5px 0 rgba(0,0,0,.8))}
 #title i{aspect-ratio:1/1.12}
 .tagline{font-size:clamp(1.3rem,2.3vw,2.1rem);line-height:1.35;margin:0 0 26px;text-shadow:0 2px 8px #000}
+.risen{font:700 clamp(1rem,1.5vw,1.3rem)/1.4 "Plex Mono",monospace;color:var(--amber);margin:0 0 20px;text-shadow:0 2px 6px #000}
 .facts{margin:16px 0 0;font-size:.98rem;text-shadow:0 1px 6px #000}
 .cta{display:flex;flex-wrap:wrap;gap:12px}
 .btn{display:inline-block;font:700 1rem "Plex Mono",monospace;padding:14px 24px;border:1px solid var(--fg);background:rgba(7,9,12,.7);color:var(--fg);text-decoration:none}
