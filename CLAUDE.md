@@ -1228,6 +1228,16 @@ supertank and sends engineers for banks, and `MAP=file` probes a `.cmap`
 without a rebuild. Times written in the mission notes above are from before
 this.
 
+## The project page (`docs/`, 2026-12-24)
+
+https://theasciiverse.github.io/calvary/, GitHub Pages from `main:/docs`,
+after XQuest's (sandbranch/xquest-sdl). It stands on its own, with Asciiverse
+as one way to play among others (David). `trailer.cast.gz` is
+`gzip -9` of `asciiverse/calvary.cast`: remake it when the preview is
+re-recorded. Unit pictures come from the ignored test `roster`, the picture
+modes from `chase_pictures`, the stills from recordings of the game. What it
+says of units was checked against `data/balance.scm`.
+
 ## Status
 
 **Not at launch (David, 2026-10-27):** Calvary is held back from the

@@ -1015,6 +1015,42 @@ mod tests {
         }
     }
 
+    /// `cargo test --release roster -- --ignored`: close-ups of what fights,
+    /// for the project page (docs/), as pictures into the folder CHASE_OUT names.
+    #[test]
+    #[ignore]
+    fn roster() {
+        let out = std::path::PathBuf::from(std::env::var("CHASE_OUT").expect("CHASE_OUT=folder"));
+        for (kind, dist) in [
+            ("stank", 2.3), ("peon_tank", 1.7), ("rocket_tank", 1.8), ("tank_buster", 2.0), ("cobra_tank", 2.1), ("electric_car", 1.3),
+            ("trike", 1.2), ("engineer", 1.4), ("bomb_truck", 1.5), ("bridger", 1.9), ("helicopter", 1.9), ("jet", 1.9), ("bomber", 2.1),
+            ("moneyplane", 2.0), ("nephilim", 5.6), ("supergun", 3.7), ("tower_electric", 2.6), ("garage", 5.2),
+        ] {
+            let mut g = Game::new(0).unwrap();
+            g.world.entities.clear();
+            g.world.player_tank = None;
+            g.terrain.flatten();
+            let class = match kind {
+                "moneyplane" => Class::Plane,
+                "supergun" | "tower_electric" | "garage" => Class::Prop,
+                _ => Class::Vehicle,
+            };
+            let team = if kind == "nephilim" { Team::Watchers } else { Team::Player };
+            let mut e = crate::world::Entity::shown(kind, class, team, 100.0);
+            (e.x, e.y, e.heading, e.turret, e.crates) = (50.0, 70.0, 0.9, 0.35, 1);
+            g.world.entities.push(e);
+            (g.tank.x, g.tank.y) = (50.0, 90.0);
+            let (w, h) = (480usize, 360usize);
+            let flies = match kind { "helicopter" => 1.5, "jet" | "bomber" => 2.2, "moneyplane" => 3.0, _ => 0.0 };
+            let ground = g.terrain.height(50.0, 70.0) + flies;
+            let v = View { s: 1, w, h, horizon: h as f32 * 0.12, focal: w as f32 / 2.0 / (FOV / 2.0).tan(), cam: (50.0, 70.0 + dist, ground + dist * 0.62), heading: -std::f32::consts::FRAC_PI_2, first: true };
+            let f = scene(&g, &v);
+            let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+            ppm.extend(f.px.iter().flat_map(|c| [c.0, c.1, c.2]));
+            std::fs::write(out.join(format!("roster-{kind}.ppm")), ppm).unwrap();
+        }
+    }
+
     /// `cargo test --release giant_sheet -- --ignored`: the Nephilim in every
     /// pose, as a picture into the folder CHASE_OUT names: climbing out,
     /// a stride, a stamp, and one from each side.

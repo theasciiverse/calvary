@@ -1,17 +1,27 @@
-<p align="center"><a href="https://asciiverse.sh"><img src="https://asciiverse.sh/img/logo.png" alt="Asciiverse: where text comes alive" width="396"></a></p>
-
-> Part of [Asciiverse](https://asciiverse.sh), a free collection of over 400 terminal games and programs, old and new, installed and launched by one small client, [av](https://asciiverse.sh/get-av.html).
-
 # Calvary
 
-An action-RTS for the terminal, built from Golgotha, the game Crack dot Com
-was making when the company closed in 1998. You drive a supertank yourself
-while your garage sends tanks, rocket tanks, electric cars and engineers
-down the roads to the enemy, and you choose which roads they take. Kills
-earn upgrades for your next supertank; banks fill crates of money that
-planes fly home. What you destroy sometimes leaves a crate of armor, shells,
-rockets or money: drive over it before it is gone. A tower shot dark still
-stands, and works again for whoever's engineer takes it.
+In 1998 Crack dot Com, the makers of Abuse, ran out of money with their
+tank epic Golgotha half built, and gave it to the public domain. This is
+that game, finished, in a terminal: an action-RTS with 3D views and a
+campaign of forty missions, all of it drawn in text.
+
+**[The Calvary page](https://theasciiverse.github.io/calvary/)** has the
+trailer, the story and how it works.
+
+![The supertank on a frozen lake as a giant climbs out of the ice](docs/img/nephilim.png)
+
+| | |
+|---|---|
+| ![Behind the supertank on the Gotthard Pass](docs/img/follow.png) | ![First person, a turret ahead](docs/img/first.png) |
+| ![Before the pyramids at Giza](docs/img/giza.png) | ![The battlefield from above](docs/img/above.png) |
+
+You drive a supertank yourself while your garage sends tanks, rocket tanks,
+electric cars and engineers down the roads to the enemy, and you choose
+which roads they take. Kills earn upgrades for your next supertank; banks
+fill crates of money that planes fly home. What you destroy sometimes
+leaves a crate of armor, shells, rockets or money: drive over it before it
+is gone. A tower shot dark still stands, and works again for whoever's
+engineer takes it.
 
 2048. An American archaeologist is murdered, Iraq is blamed, and America
 goes in. Commander John Fisher leads the incursion, and at her dig sites
@@ -29,15 +39,19 @@ Jaffa, to Jerusalem and down into Calloway's dig under Golgotha.
 
 ## Play
 
-With [av](https://asciiverse.sh), the Asciiverse client:
+It needs a terminal of at least 100x30 with truecolor and a font with the
+Braille block. Any of these will do:
 
-```
-av install calvary
-av play calvary
-```
+- **Download** it for Linux, macOS or Windows from the
+  [releases page](https://github.com/theasciiverse/calvary/releases/latest),
+  unpack it and run `calvary`.
+- **Build it:** `cargo run --release`. On Debian and Ubuntu, first
+  `sudo apt install libasound2-dev libudev-dev pkg-config`.
+- **Through [Asciiverse](https://asciiverse.sh)**, a free collection of
+  terminal games that Calvary is part of: `av install calvary`, then
+  `av play calvary`.
 
-Or from the source: `cargo run --release`. Needs a terminal of at least
-100x30 with truecolour and a font with the Braille block.
+## What is in it
 
 - **Campaign:** five acts, 40 missions, each with a briefing and
   its own objective: bridge the channels, hold a dig site, take a camp
@@ -69,14 +83,14 @@ Or from the source: `cargo run --release`. Needs a terminal of at least
   junction to switch it, click or drag to select units, right-click to
   send them or to attack
 - 1 to 8 build at the garage, V a bridger, 9 0 B helicopter, jet, bomber
-- P buys a money plane, N another supertank for the reserve
   at the airbase (each map offers its own)
+- P buys a money plane, N another supertank for the reserve
 - J switches the route at the nearest junction; U selects nearby units, G
   rallies them, X holds, R sends them back onto the road, Z deselects
 - Tab map, M follow view and first person, L follow camera after the
   turret, + and - zoom, C center the turret
 - F1 help, F3 game speed, F7 picture, F8 sound, F9 next music track, F12 records a film,
-  [ ] previous and next bundled level, Esc back
+  `[` `]` previous and next bundled level, Esc back
 - Gamepad: left stick drives, right stick aims (click to lock), RT gun,
   LT machine gun, X rockets, d-pad and A build, Y map, Start help
 
