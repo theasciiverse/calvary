@@ -42,9 +42,10 @@ Jaffa, to Jerusalem and down into Calloway's dig under Golgotha.
 It needs a terminal of at least 100x30 with truecolor and a font with the
 Braille block. Any of these will do:
 
-- **Download** it for Linux, macOS or Windows from the
+- **Download** it for Linux or Windows from the
   [releases page](https://github.com/theasciiverse/calvary/releases/latest),
-  unpack it and run `calvary`.
+  unpack it and run `calvary`. On a Mac, build it, or take
+  [0.9.5](https://github.com/theasciiverse/calvary/releases/tag/v0.9.5).
 - **Build it:** `cargo run --release`. On Debian and Ubuntu, first
   `sudo apt install libasound2-dev libudev-dev pkg-config`.
 - **Through [Asciiverse](https://asciiverse.sh)**, a free collection of

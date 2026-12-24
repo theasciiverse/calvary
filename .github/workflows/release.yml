@@ -24,6 +24,10 @@ on:
       tag:
         description: "existing tag to build and release"
         required: true
+      macos:
+        description: "build for macOS too (needs GitHub's Mac runners)"
+        type: boolean
+        default: false
 
 env:
   ID: calvary
@@ -74,7 +78,11 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/*
 
+  # Only when asked for: GitHub's Mac runners were out for days in December
+  # 2026, and a release does not wait for them. To add the Mac archives to a
+  # release: gh workflow run release.yml -f tag=vX.Y.Z -f macos=true
   macos:
+    if: ${{ inputs.macos }}
     strategy:
       fail-fast: false
       matrix:
@@ -138,6 +146,7 @@ jobs:
 
   release:
     needs: [linux, macos, windows]
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
