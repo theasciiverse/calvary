@@ -930,23 +930,33 @@ pub fn result(terminal: &mut DefaultTerminal, input: &mut Input, index: usize, w
     let start = Instant::now();
     loop {
         let t = start.elapsed().as_secs_f32();
-        terminal.draw(|f| {
-            let area = f.area();
-            f.render_widget(Block::default().style(Style::default().bg(Color::Black)), area);
-            let pic = title::draw_picture(f.buffer_mut(), area, img, (t / 0.8).min(1.0), (0.8, 0.72, 0.04));
-            let y = pic.y + pic.height + 1;
-            let color = if won { AMBER } else { Color::Rgb(235, 70, 55) };
-            centred(f, area, y, vec![Span::styled(verdict.to_string(), Style::default().fg(color).add_modifier(Modifier::BOLD))]);
-            if t > 1.0 {
-                centred(f, area, y + 2, vec![Span::styled(next.clone(), Style::default().fg(DIM))]);
-            }
-        })?;
+        terminal.draw(|f| draw_result(f, img, won, verdict, &next, t))?;
         // a second's grace, so a key still held from the battle does not skip it
         match read_choice(input, Duration::from_millis(33))? {
             Some(_) if input.exit_app => return Ok(Pick::Back),
             Some(go) if t > 1.0 => return Ok(if go || (won && last) { Pick::Go } else { Pick::Back }),
             _ => {}
         }
+    }
+}
+
+/// The picture as large as the window allows, with its two lines under it,
+/// the whole of it in the middle.
+fn draw_result(f: &mut Frame, img: &(Vec<u8>, usize, usize), won: bool, verdict: &str, next: &str, t: f32) {
+    let area = f.area();
+    f.render_widget(Block::default().style(Style::default().bg(Color::Black)), area);
+    // a blank row, the verdict, a blank row, what next
+    const TEXT: u16 = 4;
+    let rows = area.height.max(1) as f32;
+    let share = (0.9, area.height.saturating_sub(TEXT + 2) as f32 / rows);
+    let (_, _, h) = title::picture_size(area, img, share);
+    let top = area.height.saturating_sub((h / 2) as u16 + TEXT) / 2;
+    let pic = title::draw_picture(f.buffer_mut(), area, img, (t / 0.8).min(1.0), (share.0, share.1, (top as f32 + 0.5) / rows));
+    let y = pic.y + pic.height + 1;
+    let color = if won { AMBER } else { Color::Rgb(235, 70, 55) };
+    centred(f, area, y, vec![Span::styled(verdict.to_string(), Style::default().fg(color).add_modifier(Modifier::BOLD))]);
+    if t > 1.0 {
+        centred(f, area, y + 2, vec![Span::styled(next.to_string(), Style::default().fg(DIM))]);
     }
 }
 
@@ -963,6 +973,25 @@ mod tests {
             term.draw(|f| draw_epilogue(f, 60.0, usize::MAX)).unwrap();
             let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
             assert!(text.contains("We stopped.") && text.contains("Golgotha site") && text.contains("Enter: the credits"), "{w}x{h}");
+        }
+    }
+
+    /// The result screen sits in the middle of any window, both lines on it.
+    #[test]
+    fn result_is_centred() {
+        for data in [YOU_WIN, YOU_LOSE] {
+            let img = title::parse_ppm(data);
+            for (w, h) in [(100u16, 30u16), (241, 68), (100, 90), (300, 50)] {
+                let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+                term.draw(|f| draw_result(f, &img, true, "The verdict.", "Enter: on", 5.0)).unwrap();
+                let buf = term.backend().buffer();
+                let row = |y: u16| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
+                let used = |y: u16| (0..w).any(|x| buf[(x, y)].symbol() != " ");
+                let first = (0..h).find(|&y| used(y)).unwrap();
+                let last = (0..h).rev().find(|&y| used(y)).unwrap();
+                assert!(row(last).contains("Enter: on") && row(last - 2).contains("The verdict."), "{w}x{h}");
+                assert!(first.abs_diff(h - 1 - last) <= 1, "{w}x{h}: {first} above, {} below", h - 1 - last);
+            }
         }
     }
 
@@ -1182,6 +1211,28 @@ mod tests {
         w.step(1.0 / 30.0);
         assert_eq!(w.outcome, Outcome::Lost);
         assert!(w.verdict.contains("base"), "{}", w.verdict);
+    }
+
+    /// Its missile and electric towers go dark instead of falling: they stand
+    /// there still, but the count goes down and the battle is won.
+    #[test]
+    fn al_basrah_is_won_with_dark_towers_standing() {
+        let (level, _, _) = map(&MISSIONS[0]).unwrap();
+        let mut w = World::from_level(&level);
+        assert_eq!(w.progress(), ["ENEMIES 11"]);
+        for i in 0..w.entities.len() {
+            if w.entities[i].team == Team::Enemy {
+                let (x, y) = (w.entities[i].x, w.entities[i].y);
+                for _ in 0..200 {
+                    w.damage("heavy_rocket", x, y, Some(i), Team::Player);
+                }
+            }
+        }
+        let dark = w.entities.iter().filter(|e| e.team == Team::Enemy && e.shut_down()).count();
+        assert_eq!(dark, 4);
+        assert_eq!(w.progress(), ["ENEMIES 0"]);
+        w.step(1.0 / 30.0);
+        assert_eq!(w.outcome, Outcome::Won);
     }
 
     /// Shatt al-Arab: six gaps, only peons and bridgers, and a bridger sent

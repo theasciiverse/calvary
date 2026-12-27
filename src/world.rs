@@ -1308,6 +1308,42 @@ impl World {
         })
     }
 
+    /// How far along we are with what decides the map, where that is a count:
+    /// what is left to destroy, what is taken, what got through or was lost.
+    /// (A tower shot dark stands, but no longer counts.)
+    pub fn progress(&self) -> Vec<String> {
+        use crate::rules::Cond;
+        let serving = |p: u8, kind: Option<&str>| {
+            let team = Team::from_player(p);
+            self.entities.iter().filter(|e| e.in_service() && e.team == team && e.class != Class::Prop && kind.is_none_or(|k| e.kind == k)).count()
+        };
+        let plural = |kind: &str| match kind {
+            "tower_electric" | "tower_missile" => "TOWERS".to_string(),
+            "garage" => "FACTORIES".to_string(),
+            "takeover_pad" => "PADS".to_string(),
+            "car" => "TRUCKS".to_string(),
+            k => format!("{}S", k.replace('_', " ").to_uppercase()),
+        };
+        let win = self.rules.win.iter().filter_map(|c| match c {
+            Cond::NoUnits(p) if *p != 1 => Some(format!("ENEMIES {}", serving(*p, None))),
+            Cond::No(kind, p) if *p != 1 && matches!(kind.as_str(), "tower_electric" | "tower_missile" | "garage") => Some(format!("{} {}", plural(kind), serving(*p, Some(kind)))),
+            Cond::Own(kind, 1, n) if *n > 1 => Some(format!("{} {}/{n}", plural(kind), serving(1, Some(kind)))),
+            Cond::Reach { player: 1, kind, x, y, r, n } if *n > 1 => {
+                let home = self.entities.iter().filter(|e| e.alive && e.team == Team::Player && e.kind == *kind && (e.x - x).hypot(e.y - y) <= *r).count();
+                Some(format!("{} {home}/{n}", plural(kind)))
+            }
+            _ => None,
+        });
+        let lose = self.rules.lose.iter().filter_map(|c| match c {
+            Cond::Lost { player: 1, kind, n } => {
+                let gone = self.entities.iter().filter(|e| !e.in_service() && e.team == Team::Player && e.kind == *kind).count();
+                Some(format!("LOST {gone}/{n}"))
+            }
+            _ => None,
+        });
+        win.chain(lose).collect()
+    }
+
     /// How many hits on holy sites lose us the map, if it has that rule.
     pub fn holy_limit(&self) -> Option<u32> {
         self.rules.lose.iter().find_map(|c| match c {
@@ -2881,7 +2917,12 @@ impl World {
                 self.radio("narrative/turret_lost_22khz.mp3");
                 self.say(format!("Our {kind} has shut down"));
             } else if team.hostile(Team::Player) {
-                self.say(format!("Enemy {kind} shut down: an engineer can take it"));
+                // (it stays standing, so say that it is done with)
+                self.say(if self.offers(Team::Player, "engineer") {
+                    format!("Enemy {kind} knocked out: an engineer can take it")
+                } else {
+                    format!("Enemy {kind} knocked out")
+                });
             }
             return;
         }

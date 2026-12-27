@@ -558,6 +558,32 @@ fn draw_strategy(f: &mut Frame, area: Rect, g: &Game) {
     draw_messages(f, area, g);
 }
 
+/// What wins the battle, along the foot of the strategy map.
+fn draw_objective(f: &mut Frame, area: Rect, g: &Game) {
+    let Some(objective) = g.objective else { return };
+    // broken between words, as many lines as it takes
+    let room = area.width.saturating_sub(2) as usize;
+    let mut lines = vec![String::new()];
+    for word in format!("Objective: {objective}").split(' ') {
+        let line = lines.last_mut().unwrap();
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > room {
+            lines.push(word.to_string());
+        } else {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+    }
+    let h = (lines.len() as u16).min(area.height);
+    let y = area.y + area.height - h;
+    for (i, l) in lines.iter().take(h as usize).enumerate() {
+        let w = (l.chars().count() as u16 + 2).min(area.width);
+        let r = Rect { x: area.x + (area.width - w) / 2, y: y + i as u16, width: w, height: 1 };
+        f.render_widget(Paragraph::new(Span::styled(format!(" {l} "), Style::default().fg(AMBER).bg(Color::Black).add_modifier(Modifier::BOLD))), r);
+    }
+}
+
 fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
     let t = &g.tank;
     let w = &g.world;
@@ -597,6 +623,9 @@ fn draw_hud(f: &mut Frame, area: Rect, g: &Game) {
     if let Some(left) = w.time_left() {
         let s = left.ceil() as u32;
         line1.push(Span::styled(format!("  HOLD OUT {}:{:02}", s / 60, s % 60), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)));
+    }
+    for text in w.progress() {
+        line1.push(Span::styled(format!("  {text}"), Style::default().fg(AMBER).add_modifier(Modifier::BOLD)));
     }
     // holy sites are no-fire zones: how many hits of ours the map allows
     if let Some(n) = w.holy_limit() {
@@ -809,7 +838,10 @@ pub fn draw(f: &mut Frame, g: &Game) {
     let (map, hud) = split(f.area());
     match g.view {
         View::Tactical => draw_tactical(f, map, g),
-        View::Strategy => draw_strategy(f, map, g),
+        View::Strategy => {
+            draw_strategy(f, map, g);
+            draw_objective(f, map, g);
+        }
         View::Chase | View::First => {
             crate::chase::draw(f.buffer_mut(), map, g);
             night(f.buffer_mut(), map, g);
@@ -872,7 +904,7 @@ const HELP: &[(&str, &str)] = &[
     ("", "Kills earn upgrades for your next supertank. Park at your HQ to rearm."),
     ("", "Blasts hurt your own side too, less the further from the middle."),
     ("", "Drive over a crate for armor, shells, rockets or money; it lasts 20 s."),
-    ("", "Destroy the enemy HQ to win."),
+    ("", "What wins the mission is on the map (Tab)."),
     ("[ ]", "previous / next level"),
     ("F1 / H / ?", "this help (the game pauses)"),
     ("F9 / F8", "next music track / sound on or off (start with --mute)"),
@@ -1059,13 +1091,33 @@ mod tests {
         assert_eq!(g.world.route_choice.get(&j).copied(), Some(1), "junction {j} at ({:.1},{:.1})", n.x, n.y);
     }
 
+    /// Every mission's objective is whole on the strategy map, even in the
+    /// smallest window.
+    #[test]
+    fn the_map_shows_the_objective() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+        for m in crate::campaign::MISSIONS {
+            let (level, name, _) = crate::cmap::parse(m.map).unwrap();
+            let mut g = Game::from_level(&name, &level);
+            (g.help, g.view, g.objective) = (false, View::Strategy, Some(m.objective));
+            let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            term.draw(|f| draw(f, &g)).unwrap();
+            let buf = term.backend().buffer().clone();
+            let text: Vec<String> = (0..27).map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect()).collect();
+            for word in m.objective.split(' ') {
+                assert!(text[24..].concat().contains(word), "{}: {word}: {:#?}", m.title, &text[24..]);
+            }
+        }
+    }
+
     /// At the smallest playable size the HUD still shows what decides the
     /// battle, the ammunition, every price and the way to the help.
     #[test]
     fn the_hud_fits_the_smallest_window() {
         use ratatui::backend::TestBackend;
         use ratatui::Terminal;
-        for (n, want) in [(35, "HOLD OUT"), (38, "HOLY 0/3"), (3, "HOLD 0/90s"), (0, "bomber")] {
+        for (n, want) in [(1, "ENEMIES 11"), (5, "TOWERS 4"), (6, "TRUCKS 0/4  LOST 0/3"), (35, "HOLD OUT"), (38, "HOLY 0/3"), (3, "HOLD 0/90s"), (0, "bomber")] {
             // (0: the bundled level, where everything can be built)
             let mut g = if n == 0 {
                 Game::new(0).unwrap()

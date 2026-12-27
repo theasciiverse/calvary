@@ -264,7 +264,7 @@ fn play_campaign(terminal: &mut DefaultTerminal, audio: &mut audio::Audio, input
             let m = &campaign::MISSIONS[index];
             log::info!("campaign: mission {} {}", m.number, m.title);
             let map = campaign::map(m).map_err(io::Error::other)?;
-            let (outcome, verdict) = run(terminal, audio, input, 0, Some(map), None, Mode::Campaign)?;
+            let (outcome, verdict) = run(terminal, audio, input, 0, Some(map), None, Mode::Campaign(m.objective))?;
             input.quit = false;
             input.escape = false;
             let won = outcome == world::Outcome::Won;
@@ -298,7 +298,8 @@ fn play_campaign(terminal: &mut DefaultTerminal, audio: &mut audio::Audio, input
 enum Mode {
     /// From the title or the command line.
     Battle,
-    Campaign,
+    /// With the mission's objective.
+    Campaign(&'static str),
     /// From the map editor (F5): back to it on Esc.
     TestPlay,
 }
@@ -315,7 +316,7 @@ fn run(
     at: Option<(f32, f32)>,
     mode: Mode,
 ) -> io::Result<(world::Outcome, String)> {
-    let campaign = mode == Mode::Campaign;
+    let campaign = matches!(mode, Mode::Campaign(_));
     input.reset();
     let mut game = match &map {
         Some((level, name, music)) => {
@@ -332,6 +333,9 @@ fn run(
         game.tank.y = y;
     }
     game.campaign = campaign;
+    if let Mode::Campaign(objective) = mode {
+        game.objective = Some(objective);
+    }
     // the briefing has said what to do, or the map maker knows the keys;
     // the help window stays for F1
     if mode != Mode::Battle {

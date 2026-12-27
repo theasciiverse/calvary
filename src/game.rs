@@ -126,6 +126,9 @@ pub struct Game {
     pub recording: bool,
     /// A campaign mission: no level keys, and the battle ends by itself.
     pub campaign: bool,
+    /// What wins the battle: a campaign mission's in the briefing's words;
+    /// none for a map with rules of its own.
+    pub objective: Option<&'static str>,
     /// Distance to the mouse aim point: shells land there.
     aim_range: Option<f32>,
     pub shots: Vec<Shot>,
@@ -187,6 +190,7 @@ impl Game {
             debris: Default::default(),
             recording: false,
             campaign: false,
+            objective: level.rules.is_default().then_some("Destroy the enemy HQ. Keep ours standing."),
             aim_range: None,
             shots: Vec::new(),
             particles: Vec::new(),

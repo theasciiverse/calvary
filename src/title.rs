@@ -1185,16 +1185,23 @@ fn draw_photo(buf: &mut Buffer, area: Rect, bright: f32) -> Rect {
     draw_picture(buf, area, team(), bright, (0.72, 0.62, 0.08))
 }
 
+/// The scale, width and height (in half-block pixels) of a picture fitted
+/// into the given shares of `area`'s width and height.
+pub(crate) fn picture_size(area: Rect, img: &(Vec<u8>, usize, usize), share: (f32, f32)) -> (f32, usize, usize) {
+    let (_, iw, ih) = img;
+    // a half-block pixel is about square: one column wide, half a row tall
+    let max_w = (area.width as f32 * share.0) as usize;
+    let max_h = (area.height as f32 * share.1) as usize * 2;
+    let scale = (max_w as f32 / *iw as f32).min(max_h as f32 / *ih as f32);
+    (scale, (*iw as f32 * scale) as usize, (*ih as f32 * scale) as usize / 2 * 2)
+}
+
 /// A picture in half-block pixels, centred across `area`: `fit` is the
 /// largest share of the width and height it may take, and where its top
 /// sits, as fractions of the area.
 pub(crate) fn draw_picture(buf: &mut Buffer, area: Rect, img: &(Vec<u8>, usize, usize), bright: f32, fit: (f32, f32, f32)) -> Rect {
     let (px, iw, ih) = img;
-    // a half-block pixel is about square: one column wide, half a row tall
-    let max_w = (area.width as f32 * fit.0) as usize;
-    let max_h = (area.height as f32 * fit.1) as usize * 2;
-    let scale = (max_w as f32 / *iw as f32).min(max_h as f32 / *ih as f32);
-    let (w, h) = ((*iw as f32 * scale) as usize, (*ih as f32 * scale) as usize / 2 * 2);
+    let (scale, w, h) = picture_size(area, img, (fit.0, fit.1));
     let x0 = area.x + (area.width - w as u16) / 2;
     let y0 = area.y + (area.height as f32 * fit.2) as u16;
     let k = bright.clamp(0.0, 1.0);

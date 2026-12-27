@@ -155,7 +155,7 @@ impl Cond {
         };
         match self {
             Cond::NoUnits(1) => "Nothing of ours is left on the field.".into(),
-            Cond::NoUnits(_) => "Every enemy unit and tower is destroyed.".into(),
+            Cond::NoUnits(_) => "The field is ours: nothing of theirs still fights.".into(),
             Cond::Own(kind, 1, 1) => format!("We have taken the {}.", name(kind)),
             Cond::Own(kind, 1, n) => format!("We have taken {n} {}s.", name(kind)),
             Cond::Own(kind, _, _) => format!("The enemy has taken the {}.", name(kind)),
@@ -170,6 +170,8 @@ impl Cond {
             Cond::Lost { kind, n, .. } => format!("The enemy lost {n} {}s.", name(kind)),
             Cond::Harm { player: 1, .. } => "We fired on the holy places.".into(),
             Cond::Harm { .. } => "The enemy fired on the holy places.".into(),
+            // (these go dark and stay standing)
+            Cond::No(kind, p) if *p != 1 && matches!(kind.as_str(), "tower_electric" | "tower_missile") => format!("Every enemy {} is out of action.", name(kind)),
             Cond::No(kind, 2) if kind != "mainbasepad" => format!("Every enemy {} is destroyed.", name(kind)),
             Cond::No(kind, 1) if kind != "mainbasepad" => format!("We have lost every {}.", name(kind)),
             Cond::No(kind, p) => {

@@ -1260,8 +1260,8 @@ captions, the Nephilim Battle and the game's own sounds into `trailer.mp4`.
 
 **Not at launch (David, 2026-10-27):** Calvary is held back from the
 Asciiverse launch until at least the campaign's first act is built. As of
-2026-10-29 the whole campaign (five acts, 40 missions, and the epilogue) is built, but not yet played through by
-a person. README.md, LICENSE (MIT, as the other Asciiverse titles), the
+2026-10-29 the whole campaign (five acts, 40 missions, and the epilogue) is built; mission 1 was first played
+through by a person on 2026-12-27. README.md, LICENSE (MIT, as the other Asciiverse titles), the
 store page and manifest (`hub/catalog/calvary.md`, `.toml`; year 1998, the
 original's, so neither OLD! nor NEW!) and the 100x30 preview
 (`asciiverse/calvary.cast`, recorded by `asciiverse/record-preview.sh`
@@ -1270,8 +1270,8 @@ request. Smallest playable size: 100x30 (at 80 columns the battle HUD
 loses the ammunition counts).
 
 All five acts are built (2026-10-29): missions 1 to 40, each with its
-own map, rules and briefing. None has been played through by a person
-yet; the balance comes from the mission probe only.
+own map, rules and briefing. Only mission 1 has been played through by a
+person (2026-12-27); for the rest the balance comes from the mission probe only.
 
 As of 2026-10-04: opening and title (textured Earth, regions per battle,
 credits), a full battle on `test` with units, economy, air, upgrades,
